@@ -1,0 +1,55 @@
+/* Moving between pages: a new page fades up. All of it is off when the phone asks for less motion. */
+@media (prefers-reduced-motion: no-preference) {
+  ::view-transition-old(content),
+  ::view-transition-new(content) {
+    animation-duration: 0.3s;
+    animation-timing-function: var(--ease);
+  }
+
+  html:active-view-transition-type(page)::view-transition-old(content) {
+    animation-name: fade-out;
+    animation-duration: 0.15s;
+  }
+
+  html:active-view-transition-type(page)::view-transition-new(content) {
+    animation-name: rise-in;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
+  }
+
+  *,
+  *::before,
+  *::after,
+  ::backdrop {
+    transition-duration: 0s !important;
+  }
+}
+
+/* The bar is see-through, and its own blur is not drawn while a page is moving. */
+::view-transition-group(nav) {
+  backdrop-filter: blur(16px);
+}
+
+@keyframes fade-out {
+  to {
+    opacity: 0;
+  }
+}
+
+@keyframes rise-in {
+  from {
+    opacity: 0;
+    translate: 0 1rem;
+  }
+}
+
+/* Kept in the page but out of sight. */
+[hidden] {
+  display: none !important;
+}

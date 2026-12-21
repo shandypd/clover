@@ -1,0 +1,227 @@
+/* Forms slide up from the foot of the screen, as a sheet */
+
+dialog {
+  width: 100%;
+  max-width: 40rem;
+  max-height: 94dvh;
+  margin: auto auto 0;
+  border: 0;
+  border-radius: 1.5rem 1.5rem 0 0;
+  background: var(--page);
+  color: inherit;
+  padding: 0.6rem max(1rem, env(safe-area-inset-right)) 0 max(1rem, env(safe-area-inset-left));
+  /* Scrolling to its end stops there, and does not move the page behind. */
+  overscroll-behavior: contain;
+  translate: 0 0;
+  transition:
+    translate 0.4s var(--ease),
+    display 0.4s allow-discrete,
+    overlay 0.4s allow-discrete;
+}
+
+/* A handle at the top, the sign of a sheet */
+dialog::before {
+  content: '';
+  display: block;
+  width: 2.5rem;
+  height: 0.25rem;
+  margin: 0 auto 0.5rem;
+  border-radius: 999px;
+  background: var(--line);
+}
+
+@starting-style {
+  dialog[open] {
+    translate: 0 100%;
+  }
+}
+
+dialog::backdrop {
+  background: oklch(0.15 0.02 160 / 0.45);
+  transition:
+    background-color 0.4s var(--ease),
+    display 0.4s allow-discrete,
+    overlay 0.4s allow-discrete;
+}
+
+@starting-style {
+  dialog[open]::backdrop {
+    background-color: transparent;
+  }
+}
+
+form {
+  display: grid;
+  gap: 0.75rem;
+}
+
+form p {
+  margin: 0;
+}
+
+dialog > h2 + form {
+  margin-top: 0.75rem;
+}
+
+section + .actions {
+  margin-top: 1rem;
+}
+
+dialog h2 {
+  font-size: var(--text-title);
+  font-weight: 700;
+  letter-spacing: -0.01em;
+}
+
+label {
+  display: grid;
+  gap: 0.3rem;
+  align-content: end;
+}
+
+label > span:first-child,
+legend {
+  font-size: var(--text-detail);
+  font-weight: 500;
+}
+
+/* Two fields side by side, or one above the other on a narrow screen. */
+.pair {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(9rem, 1fr));
+  gap: 1rem;
+}
+
+/*
+ * The two fields share rows for the label, the input and the hint, so that their inputs line up
+ * when only one has a hint, or when one label takes two lines.
+ */
+.pair > label {
+  min-width: 0;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  row-gap: 0.3rem;
+}
+
+.pair:has(> label > small) > label {
+  grid-row: span 3;
+}
+
+.pair > label > span:first-child {
+  align-self: end;
+}
+
+.saved-question {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.5rem;
+  margin-bottom: 1rem;
+}
+
+.saved-question p {
+  flex-basis: 100%;
+  margin: 0;
+}
+
+fieldset {
+  display: grid;
+  gap: 1rem;
+  border: 1px solid var(--line);
+  border-radius: 1.25rem;
+  margin: 0;
+  padding: 1rem;
+}
+
+.other-day input {
+  position: absolute;
+  inset: 0;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+}
+
+/* A day: the two likeliest ones, and the phone's picker for the others */
+
+.day-field {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.day-field button,
+.other-day {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.4rem;
+  min-height: 2.75rem;
+  padding: 0 1rem;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: var(--card);
+  font-size: var(--text-detail);
+  font-weight: 400;
+  white-space: nowrap;
+}
+
+.other-day {
+  position: relative;
+}
+
+/* On a computer, only this part of the field opens the picker. */
+.other-day input::-webkit-calendar-picker-indicator {
+  position: absolute;
+  inset: 0;
+  width: auto;
+  height: auto;
+}
+
+.other-day:has(:focus-visible) {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.day-field button[aria-pressed='true'],
+.other-day.chosen {
+  border-color: var(--accent);
+  background: var(--accent-soft);
+  color: var(--on-accent-soft);
+  font-weight: 600;
+}
+
+/* Always in reach at the foot of a form, however long it is. */
+.actions {
+  position: sticky;
+  bottom: 0;
+  background: var(--page);
+}
+
+.actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.5rem;
+  border-top: 1px solid var(--line);
+  margin-inline: -1rem;
+  padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.actions.wide > :not(.danger) {
+  flex: 1;
+}
+
+/*
+ * With the keyboard open little is left, so the sheet takes all of it: the amount, the date and
+ * Save are in sight together.
+ */
+@media (max-height: 31rem) {
+  dialog {
+    max-height: 100dvh;
+    padding-top: 0.5rem;
+  }
+
+  dialog::before {
+    display: none;
+  }
+
+  .actions {
+    padding-block: 0.5rem;
+  }
+}

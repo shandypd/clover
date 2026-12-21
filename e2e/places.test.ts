@@ -1,0 +1,80 @@
+import { expect, it } from 'vitest'
+import { addBill, appUrl, newPhone } from './moments.ts'
+
+/** Finding the way, and what is in sight. Moments from real use, on the built app. */
+
+/** A phone with more bills than fit on the first screen. */
+async function phoneWithBills() {
+  const phone = await newPhone()
+  for (const [index, name] of ['Rent', 'Internet', 'Phone', 'Water', 'Power', 'Gym'].entries()) {
+    await addBill(phone, name, '100000', `2027-01-${String(10 + index)}`)
+  }
+  await addBill(phone, 'Car tax', '2400000', '2027-06-15', 'Every year')
+  return phone
+}
+
+it('going back: from Backup it returns to Bills, also after a reload, and then leaves', async () => {
+  const phone = await newPhone()
+  await addBill(phone, 'Rent', '1500000', '2027-01-15')
+  await phone.tap('Backup')
+  await phone.see('Export')
+  await phone.reload()
+  await phone.see('Export')
+  await phone.back()
+  await phone.see('Set aside each month')
+  // A sheet closes on back, and the page stays.
+  await phone.tap('Rent')
+  await phone.back()
+  await phone.closed()
+  await phone.see('Set aside each month')
+})
+
+it('the end of a list: nothing covers it', async () => {
+  const phone = await phoneWithBills()
+  await phone.toEnd()
+  expect(await phone.inSight('Add a bill')).toBe(true)
+})
+
+it('a hasty thumb: two taps on a tab move once, and never leave the app', async () => {
+  const phone = await newPhone()
+  // Faster than the page is drawn, as on a slow phone.
+  const tapTwice = (tab: string) =>
+    phone.read(`(() => {
+      const button = [...document.querySelectorAll('nav button')].find((one) => one.innerText.trim() === '${tab}')
+      button.click()
+      button.click()
+    })()`)
+  await tapTwice('Backup')
+  await phone.see('Export')
+  await phone.back()
+  await phone.see('Add what you pay again and again')
+  await phone.tap('Backup')
+  await phone.see('Export')
+  await tapTwice('Bills')
+  await phone.see('Add what you pay again and again')
+  expect(await phone.read<string>('location.href')).toBe(`${appUrl()}/`)
+})
+
+it('a hasty thumb: a second tap on Save does nothing more', async () => {
+  const phone = await newPhone()
+  await phone.tap('Add a bill')
+  await phone.fill('Name', 'Rent')
+  await phone.fill('Amount', '1500000')
+  await phone.pick('Next due', '2027-01-15')
+  await phone.tapTwice('Save', 150)
+  expect(await phone.isOpen()).toBe(false)
+  await phone.see('Rent')
+  expect((await phone.text()).match(/Rent/g)).toHaveLength(1)
+})
+
+it('returning to Bills: the page is where it was left', async () => {
+  const phone = await phoneWithBills()
+  await phone.read(`window.scrollTo(0, 150)`)
+  expect(await phone.read<number>('Math.round(window.scrollY)')).toBe(150)
+  await phone.tap('Backup')
+  await phone.see('Export')
+  await phone.back()
+  await phone.see('Coming up')
+  await phone.settled()
+  expect(await phone.read<number>('Math.round(window.scrollY)')).toBe(150)
+})

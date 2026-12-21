@@ -1,0 +1,97 @@
+/* Controls */
+
+button,
+input,
+select {
+  font: inherit;
+  color: inherit;
+  min-height: 3rem;
+  border: 1px solid var(--line);
+  border-radius: 0.875rem;
+  background: var(--card);
+  padding: 0.5rem 0.9rem;
+}
+
+button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.4rem;
+  border-radius: 999px;
+  padding-inline: 1.1rem;
+  font-weight: 500;
+  cursor: pointer;
+  transition:
+    scale 0.12s var(--ease),
+    background-color 0.2s var(--ease),
+    color 0.2s var(--ease);
+}
+
+button:active:not(:disabled) {
+  scale: 0.97;
+}
+
+button:disabled {
+  opacity: 0.45;
+  cursor: default;
+}
+
+input,
+select {
+  width: 100%;
+  /* A date would rather be wider than its place. */
+  min-width: 0;
+  transition: border-color 0.2s var(--ease);
+}
+
+input:focus,
+select:focus {
+  border-color: var(--accent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+input:focus-visible,
+select:focus-visible {
+  outline-offset: 0;
+}
+
+.primary {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: var(--on-accent);
+}
+
+.tonal {
+  background: var(--accent-soft);
+  border-color: transparent;
+  color: var(--on-accent-soft);
+}
+
+.danger {
+  color: var(--danger);
+  border-color: transparent;
+  background: none;
+  padding-inline: 0.5rem;
+  margin-right: auto;
+}
+
+.icon-button {
+  min-width: 2.75rem;
+  min-height: 2.75rem;
+  padding: 0;
+  border: 0;
+  background: none;
+}
+
+.chip {
+  min-height: 2.75rem;
+  padding: 0.25rem 0.75rem;
+  border: 0;
+  background: var(--accent-soft);
+  color: var(--on-accent-soft);
+  font-size: var(--text-detail);
+}

@@ -1,0 +1,118 @@
+/* Cards and lists */
+
+section,
+main > form {
+  margin-top: 1rem;
+  padding: 1rem 1rem 0.25rem;
+  border-radius: 1.5rem;
+  background: var(--card);
+  box-shadow: var(--shadow);
+}
+
+main > form {
+  padding-bottom: 1rem;
+}
+
+/* Adds one more, at the end of a list */
+.add-to-list {
+  width: 100%;
+  margin-top: 1rem;
+}
+
+ul {
+  list-style: none;
+  margin: 0.5rem 0 0;
+  padding: 0;
+}
+
+.row {
+  display: grid;
+  grid-template-columns: auto 1fr auto;
+  align-items: center;
+  gap: 0.75rem;
+  width: 100%;
+  min-height: 3.5rem;
+  padding: 0.5rem 0;
+  text-align: left;
+  font-weight: normal;
+  border: 0;
+  border-radius: 1rem;
+  background: none;
+}
+
+.row:active:not(:disabled) {
+  scale: 0.99;
+  background: var(--sunken);
+}
+
+li + li > .row {
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+}
+
+.row > span:nth-child(2) {
+  overflow-wrap: anywhere;
+}
+
+.row small {
+  display: block;
+}
+
+/* Clear of the tab bar when a new entry is brought into sight. */
+[data-entry] {
+  scroll-margin-block: 1rem 6rem;
+}
+
+/* The same for the rows built by ListText. A name's last digits are never cut. */
+.list-name {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.25rem;
+}
+
+.list-name-head,
+.row .list-detail {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  min-width: 0;
+  overflow: hidden;
+}
+
+.list-name-tail {
+  flex: none;
+  white-space: nowrap;
+}
+
+.amount {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+  font-weight: 600;
+  text-align: right;
+}
+
+.amount small {
+  display: block;
+  text-align: right;
+}
+
+/* Only for a problem, such as a missed payment. */
+.negative {
+  color: var(--danger);
+}
+
+.lines li {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 1rem;
+  padding: 0.6rem 0;
+}
+
+.lines li + li {
+  border-top: 1px solid var(--line);
+}
+
+.lines small {
+  display: block;
+}

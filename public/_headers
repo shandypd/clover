@@ -1,0 +1,6 @@
+# Sent with every file by Cloudflare, and by pnpm preview. The app may load only its own files and
+# connect only to its own address, so the data cannot be sent anywhere.
+/*
+  Content-Security-Policy: default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self'; connect-src 'self'; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'
+  Referrer-Policy: no-referrer
+  X-Content-Type-Options: nosniff

@@ -1,0 +1,15 @@
+// Where the app is hosted: Cloudflare serves the built files, with no code of its own. See README.md.
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  // Part of the address, and the data belongs to the address. Never change it once people use the app.
+  "name": "clover",
+  "compatibility_date": "2026-12-01",
+  "assets": { "directory": "./dist" },
+  "workers_dev": true,
+  // Gives each dev app its address. Turned off, a release could take the dev apps offline.
+  "preview_urls": true,
+  // Each feature branch is a Preview of this Worker, with an address, and so data, of its own (see
+  // .github/workflows/dev.yml). It needs no settings of its own.
+  "previews": {},
+  "send_metrics": false,
+}

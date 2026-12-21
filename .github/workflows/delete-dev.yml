@@ -1,0 +1,30 @@
+# Takes a dev app offline when its feature branch is deleted. GitHub runs this from main only.
+name: Delete dev app
+
+on: delete
+
+# The same group as in dev.yml. Stops a run for this branch first, which would put the app back online.
+concurrency:
+  group: dev-${{ github.event.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+jobs:
+  delete:
+    if: github.event.ref_type == 'branch' && startsWith(github.event.ref, 'feature/')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    env:
+      BRANCH: ${{ github.event.ref }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - run: pnpm install --frozen-lockfile
+      - run: pnpm exec wrangler preview delete --name "$(.github/dev-app-name.sh "$BRANCH")" --skip-confirmation
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}

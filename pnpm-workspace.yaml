@@ -1,0 +1,4 @@
+# Install scripts stay off. Wrangler works without these two, which only check a download.
+allowBuilds:
+  esbuild: false
+  workerd: false

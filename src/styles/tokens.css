@@ -1,0 +1,47 @@
+/*
+ * Phone first. Colours are OKLCH around one green hue, each with a light and a dark value; the
+ * phone's setting picks one.
+ */
+:root {
+  color-scheme: light dark;
+  --page: light-dark(oklch(0.975 0.012 160), oklch(0.17 0.012 160));
+  --card: light-dark(oklch(1 0 0), oklch(0.22 0.014 160));
+  --sunken: light-dark(oklch(0.94 0.02 160), oklch(0.27 0.018 160));
+  --line: light-dark(oklch(0.9 0.015 160), oklch(0.32 0.016 160));
+  --text: light-dark(oklch(0.23 0.02 160), oklch(0.95 0.008 160));
+  --muted: light-dark(oklch(0.5 0.02 160), oklch(0.74 0.015 160));
+  --accent: light-dark(oklch(0.5 0.12 160), oklch(0.8 0.13 160));
+  --on-accent: light-dark(oklch(1 0 0), oklch(0.2 0.04 160));
+  --accent-soft: light-dark(oklch(0.92 0.06 160), oklch(0.33 0.055 160));
+  --on-accent-soft: light-dark(oklch(0.3 0.08 160), oklch(0.92 0.06 160));
+  --positive: light-dark(oklch(0.5 0.13 155), oklch(0.8 0.14 155));
+  --warn: light-dark(oklch(0.5 0.11 70), oklch(0.82 0.12 75));
+  --warn-soft: light-dark(oklch(0.95 0.04 85), oklch(0.3 0.05 75));
+  --danger: light-dark(oklch(0.52 0.18 25), oklch(0.76 0.14 25));
+  --hero-from: light-dark(oklch(0.52 0.12 158), oklch(0.4 0.08 158));
+  --hero-to: light-dark(oklch(0.43 0.1 185), oklch(0.3 0.06 190));
+  /* The five sizes of text: labels, details, what is read or typed, titles, main figure. */
+  --text-label: 0.75rem;
+  --text-detail: 0.875rem;
+  --text-body: 1rem;
+  --text-title: 1.5rem;
+  --text-main: 2rem;
+  --shadow: 0 1px 2px light-dark(oklch(0.3 0.05 160 / 0.07), transparent);
+  --lift: 0 6px 20px oklch(0.3 0.08 160 / 0.25);
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  background: var(--page);
+  color: var(--text);
+  font-family: system-ui, sans-serif;
+  line-height: 1.5;
+  text-size-adjust: 100%;
+  -webkit-tap-highlight-color: transparent;
+}
+
+/* A theme chosen in the app, over the phone's own. */
+:root[data-theme='light'] {
+  color-scheme: light;
+}
+
+:root[data-theme='dark'] {
+  color-scheme: dark;
+}

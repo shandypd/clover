@@ -1,0 +1,30 @@
+import { Dexie, type EntityTable } from 'dexie'
+import { TABLE_NAMES } from '../domain/records.ts'
+import type { Payment, RecordSet, Recurring } from '../domain/records.ts'
+
+export class CloverDatabase extends Dexie {
+  recurring!: EntityTable<Recurring, 'id'>
+  payments!: EntityTable<Payment, 'id'>
+
+  constructor(name = 'clover') {
+    super(name)
+    // Can change freely until real data is in use. After that, see the data rules in AGENTS.md.
+    this.version(1).stores({
+      recurring: 'id',
+      payments: 'id, date',
+    })
+  }
+
+  /** The tables that hold records, in the order of TABLE_NAMES. */
+  get recordTables() {
+    return TABLE_NAMES.map((name) => this.table(name))
+  }
+}
+
+/** Every stored record, deleted ones too. */
+export const readRecords = async (db: CloverDatabase): Promise<RecordSet> => ({
+  recurring: await db.recurring.toArray(),
+  payments: await db.payments.toArray(),
+})
+
+export const db = new CloverDatabase()

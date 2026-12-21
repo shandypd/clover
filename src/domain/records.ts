@@ -1,0 +1,111 @@
+import { z } from 'zod'
+import { CURRENCY_DECIMALS, MAX_ENTRY, type Currency } from './money.ts'
+
+/** The only person for now. A spouse becomes a second owner later. */
+export const SELF = 'self'
+
+const timestamp = z.number().int().nonnegative()
+
+const moneySchema = z.strictObject({
+  // The same limit as when typed, so that a backup cannot hold what the pages cannot add up.
+  amount: z.number().int().nonnegative().max(MAX_ENTRY),
+  currency: z.enum(Object.keys(CURRENCY_DECIMALS) as [Currency, ...Currency[]]),
+})
+
+const positiveMoney = moneySchema.refine((value) => value.amount > 0, 'Enter an amount above 0')
+
+/** A date from 1900 to 2200, since 0206 typed for 2026 is a real date too. */
+const day = (label: string) => {
+  const message = `Enter a date such as 31-01-2026 for: ${label}`
+  return z.iso.date(message).refine((date) => date >= '1900' && date < '2201', message)
+}
+
+const note = z.string().trim().max(200)
+
+const monthCount = z
+  .number()
+  .int()
+  .min(1, 'Enter 1 month or more')
+  .max(120, 'Enter 120 months or fewer')
+
+const recordFields = {
+  id: z.string().min(1).max(100),
+  ownerId: z.string().min(1).max(100),
+  /** When it was added. Never changed after that, so that an edit does not move it in a list. */
+  createdAt: timestamp,
+  updatedAt: timestamp,
+  deletedAt: timestamp.nullable(),
+}
+
+/** What a recurring payment costs, and how often. */
+const termsFields = { amount: positiveMoney, everyMonths: monthCount }
+
+/**
+ * Something paid again and again, such as a subscription or a yearly car tax. Only a plan: it moves
+ * no money until a payment of it is recorded.
+ */
+export const recurringSchema = z
+  .strictObject({
+    ...recordFields,
+    name: z.string().trim().min(1, 'Enter a name').max(200),
+    /** The day it was added. Its monthly share counts from that month on. */
+    startDate: day('The start'),
+    /** The due date the others are counted from. Moving the next due date moves this. */
+    firstDue: day('Next due'),
+    /** The price before any change. */
+    ...termsFields,
+    /**
+     * Later prices, oldest first, each from a day on, so that earlier months keep theirs.
+     * Those set by a payment are kept with that payment instead. Of two, the one set last counts.
+     */
+    changes: z.array(
+      z.strictObject({ from: day('The new price'), ...termsFields, setAt: z.number() }),
+    ),
+    /** Nothing is due after this day. Null while it goes on. */
+    endDate: day('Ends on').nullable(),
+  })
+  .refine(
+    ({ changes }) => changes.every(({ from }, index) => from > (changes[index - 1]?.from ?? '')),
+    { path: ['changes'], message: 'Prices must be in order of their dates' },
+  )
+
+export type Recurring = z.infer<typeof recurringSchema>
+
+/**
+ * One payment of a bill: the due date it pays, and how many months it covers from that date's month
+ * on. With `setsPrice`, the ones after it cost the same and come as often, or every `everyMonths` at
+ * the same price a month, once the months it covers were corrected. The price is read from here, so
+ * correcting or deleting this payment corrects it too.
+ */
+export const paymentSchema = z.strictObject({
+  ...recordFields,
+  /** The day it was paid. */
+  date: day('Date'),
+  amount: positiveMoney,
+  billId: z.string().min(1),
+  due: day('Due date'),
+  months: monthCount,
+  setsPrice: z.boolean(),
+  everyMonths: monthCount.optional(),
+  /** The bill's name when it was paid, so that it is still named once the bill is deleted. */
+  note,
+})
+
+export type Payment = z.infer<typeof paymentSchema>
+
+/** Everything the app stores. Backups use the same shape. */
+export const recordSetFields = {
+  recurring: z.array(recurringSchema),
+  payments: z.array(paymentSchema),
+}
+
+export interface RecordSet {
+  recurring: Recurring[]
+  payments: Payment[]
+}
+
+export type TableName = keyof RecordSet
+export const TABLE_NAMES = Object.keys(recordSetFields) as TableName[]
+
+/** A record set with nothing in it. */
+export const emptyRecordSet = (): RecordSet => ({ recurring: [], payments: [] })

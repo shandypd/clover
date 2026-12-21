@@ -1,0 +1,497 @@
+import 'fake-indexeddb/auto'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { money, type Money } from '../domain/money.ts'
+import type { Recurring } from '../domain/records.ts'
+import { nextDue, termsAt, withNext } from '../domain/recurring.ts'
+import { bill, carTax, carTaxPaid, records } from '../testData.ts'
+import { exportBackup, importBackup, type AppKind } from './backup.ts'
+import { CloverDatabase, readRecords } from './db.ts'
+import { encryptText } from './encryption.ts'
+import { deletePayment, deleteRecurring, savePayment, saveRecurring } from './repository.ts'
+
+const PASSWORD = 'correct horse battery'
+let laptop: CloverDatabase
+let phone: CloverDatabase
+
+/** Dates in messages leave out this year, so the clock stands still in 2026. */
+const BASELINE = new Date('2026-12-18T12:00:00')
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: BASELINE })
+  laptop = new CloverDatabase(`laptop-${crypto.randomUUID()}`)
+  phone = new CloverDatabase(`phone-${crypto.randomUUID()}`)
+})
+
+afterEach(async () => {
+  vi.useRealTimers()
+  vi.restoreAllMocks()
+  await Promise.all([laptop.delete(), phone.delete()])
+})
+
+const copy = async (from: CloverDatabase, to: CloverDatabase) =>
+  importBackup(to, (await exportBackup(from, PASSWORD, 'real')).file, PASSWORD, 'real')
+
+/** Makes a change as if at that moment, such as 2026-03-05T09:00, or at noon on a day. */
+const on = async <T>(moment: string, change: () => Promise<T>): Promise<T> => {
+  const now = new Date(moment.includes('T') ? moment : `${moment}T12:00:00`)
+  vi.setSystemTime(now)
+  try {
+    return await change()
+  } finally {
+    vi.setSystemTime(BASELINE)
+  }
+}
+
+const contentsOf = async (db: CloverDatabase) => ({
+  version: 1,
+  exportedAt: 1,
+  ...(await readRecords(db)),
+})
+
+describe('saving', () => {
+  it('stores nothing when the entry is invalid', async () => {
+    await expect(saveRecurring(laptop, null, { ...carTax, name: '' })).rejects.toThrow()
+    expect(await laptop.recurring.count()).toBe(0)
+  })
+
+  it('leaves an untouched bill alone', async () => {
+    const id = await saveRecurring(laptop, null, carTax)
+    const before = await laptop.recurring.get(id)
+    await saveRecurring(laptop, id, carTax)
+    expect(await laptop.recurring.get(id)).toEqual(before)
+  })
+
+  it('refuses a form that was opened before a newer change', async () => {
+    const id = await saveRecurring(laptop, null, carTax)
+    const seen = (await laptop.recurring.get(id))?.updatedAt
+    await saveRecurring(laptop, id, { ...carTax, name: 'First' }, seen)
+    await expect(saveRecurring(laptop, id, { ...carTax, name: 'Second' }, seen)).rejects.toThrow(
+      'changed',
+    )
+    expect((await laptop.recurring.get(id))?.name).toBe('First')
+  })
+
+  it('does not bring a deleted entry back', async () => {
+    const id = await saveRecurring(laptop, null, carTax)
+    await deleteRecurring(laptop, id)
+    await expect(saveRecurring(laptop, id, carTax)).rejects.toThrow('deleted')
+  })
+
+  it('keeps when a record was added through an edit and a deletion', async () => {
+    const added = new Date('2026-03-05T08:00').getTime()
+    const id = await on('2026-03-05T08:00', () => saveRecurring(laptop, null, carTax))
+    const paid = await on('2026-03-05T08:00', () =>
+      savePayment(laptop, null, { ...carTaxPaid(id), date: '2026-03-05' }),
+    )
+    await on('2026-03-06', () => saveRecurring(laptop, id, { ...carTax, name: 'Renamed' }))
+    await on('2026-03-06', () => deletePayment(laptop, paid))
+    await on('2026-03-06', () => deleteRecurring(laptop, id))
+    const { recurring, payments } = await readRecords(laptop)
+    for (const record of [...recurring, ...payments]) {
+      expect(record.createdAt).toBe(added)
+      expect(record.updatedAt).toBeGreaterThan(added)
+    }
+  })
+})
+
+describe('paying a bill', () => {
+  const due = carTax.firstDue
+  const setUp = async () => {
+    const id = await saveRecurring(laptop, null, carTax)
+    const payment = (on: string) => ({ ...carTaxPaid(id), due: on })
+    return { id, payment }
+  }
+
+  it('pays only the next one due, and once', async () => {
+    const { payment } = await setUp()
+    await expect(savePayment(laptop, null, payment('2028-05-15'))).rejects.toThrow('changed')
+    await savePayment(laptop, null, payment(due))
+    await expect(savePayment(laptop, null, payment(due))).rejects.toThrow('changed')
+    expect(await laptop.payments.count()).toBe(1)
+  })
+
+  it('refuses a day after today, but still corrects one that slipped in', async () => {
+    const { payment } = await setUp()
+    const tomorrow = { ...payment(due), date: '2026-12-19' }
+    await expect(savePayment(laptop, null, tomorrow)).rejects.toThrow('cannot be in the future')
+    expect(await laptop.payments.count()).toBe(0)
+    const fields = { id: 'imported', ownerId: 'self', createdAt: 1, updatedAt: 1, deletedAt: null }
+    await laptop.payments.put({ ...tomorrow, ...fields })
+    await savePayment(laptop, 'imported', { ...tomorrow, note: 'Corrected' })
+    expect((await laptop.payments.get('imported'))?.note).toBe('Corrected')
+  })
+
+  it('makes the bill due again when the payment is deleted', async () => {
+    const { id, payment } = await setUp()
+    const paid = await savePayment(laptop, null, payment(due))
+    const next = async () => {
+      const { recurring, payments } = await readRecords(laptop)
+      return nextDue(recurring.find((one) => one.id === id) as Recurring, payments)
+    }
+    expect(await next()).toBe('2028-05-15')
+    await deletePayment(laptop, paid)
+    expect(await next()).toBe(due)
+  })
+
+  describe('the price a payment sets for the ones after it', () => {
+    const price = money(6_600_000)
+    const mistake = money(66_000_000)
+    /** A bill whose first payment had a zero too many, and set the price. */
+    const misPaid = async () => {
+      const { id, payment } = await setUp()
+      const draft = (amount: Money) => ({ ...payment(due), amount, setsPrice: true })
+      const paid = await savePayment(laptop, null, draft(mistake))
+      const nextPrice = async (device = laptop) => {
+        const records = await readRecords(device)
+        const bill = records.recurring.find((one) => one.id === id)
+        return bill && termsAt(bill, records.payments, nextDue(bill, records.payments)).amount
+      }
+      const newPrice = async (amount: Money, how: 'new' | 'fix' = 'new') => {
+        const { recurring, payments } = await readRecords(laptop)
+        const bill = recurring.find((one) => one.id === id) as Recurring
+        const next = nextDue(bill, payments)
+        const terms = { amount, everyMonths: 12 }
+        await saveRecurring(
+          laptop,
+          id,
+          withNext(bill, payments, next, next, terms, how, '2026-12-18'),
+        )
+      }
+      return { id, paid, draft, nextPrice, newPrice }
+    }
+
+    it('is corrected with the payment, and goes when it is deleted', async () => {
+      const { paid, draft, nextPrice } = await misPaid()
+      expect(await nextPrice()).toEqual(mistake)
+      await savePayment(laptop, paid, draft(price))
+      expect(await nextPrice()).toEqual(price)
+      await deletePayment(laptop, paid)
+      expect(await nextPrice()).toEqual(carTax.amount)
+    })
+
+    it('stays as it was changed on purpose since', async () => {
+      for (const how of ['new', 'fix'] as const) {
+        const { paid, draft, nextPrice, newPrice } = await misPaid()
+        await on('2026-12-18T13:00', () => newPrice(money(7_000_000), how))
+        await savePayment(laptop, paid, draft(price))
+        expect(await nextPrice(), how).toEqual(money(7_000_000))
+        await deletePayment(laptop, paid)
+        await on('2026-12-18T14:00', () => savePayment(laptop, null, draft(price)))
+        // Paid again after that change, it sets the price again.
+        expect(await nextPrice(), how).toEqual(price)
+      }
+    })
+
+    it('is right after an import, also when the bill was edited elsewhere meanwhile', async () => {
+      const { id, paid, draft, nextPrice } = await misPaid()
+      await copy(laptop, phone)
+      expect(await nextPrice(phone)).toEqual(mistake)
+      await savePayment(laptop, paid, draft(price))
+      await saveRecurring(phone, id, { ...carTax, name: 'Renamed' })
+      await copy(laptop, phone)
+      expect(await nextPrice(phone)).toEqual(price)
+      expect((await phone.recurring.get(id))?.name).toBe('Renamed')
+    })
+  })
+
+  it('does not move the next due date back to one already paid', async () => {
+    const { id, payment } = await setUp()
+    await savePayment(laptop, null, payment(due))
+    const back = { ...carTax, firstDue: due.replace('05', '04') }
+    await expect(saveRecurring(laptop, id, back)).rejects.toThrow('already paid')
+    await saveRecurring(laptop, id, { ...carTax, firstDue: '2028-03-01' })
+  })
+
+  it('keeps and corrects payments after the bill was deleted', async () => {
+    const { id, payment } = await setUp()
+    const paid = await savePayment(laptop, null, payment(due))
+    await deleteRecurring(laptop, id)
+    await savePayment(laptop, paid, { ...payment(due), amount: money(5_900_000) })
+    expect((await laptop.payments.get(paid))?.amount).toEqual(money(5_900_000))
+  })
+})
+
+describe('backup', () => {
+  it('restores everything on an empty device, exactly', async () => {
+    const id = await saveRecurring(laptop, null, carTax)
+    await savePayment(laptop, null, carTaxPaid(id))
+    const gone = await saveRecurring(laptop, null, { ...carTax, name: 'Gone' })
+    await deleteRecurring(laptop, gone)
+    for (const table of laptop.recordTables) expect(await table.count()).toBeGreaterThan(0)
+    expect(await copy(laptop, phone)).toEqual({
+      added: 3,
+      updated: 0,
+      unchanged: 0,
+      stillDeleted: 0,
+      toCheck: [],
+    })
+    expect(await readRecords(phone)).toEqual(await readRecords(laptop))
+  })
+
+  it('changes nothing when imported twice', async () => {
+    await saveRecurring(laptop, null, carTax)
+    await copy(laptop, phone)
+    expect(await copy(laptop, phone)).toEqual({
+      added: 0,
+      updated: 0,
+      unchanged: 1,
+      stillDeleted: 0,
+      toCheck: [],
+    })
+  })
+
+  it('brings two devices to the same state, including deletions', async () => {
+    const shared = await saveRecurring(laptop, null, carTax)
+    const gone = await saveRecurring(laptop, null, { ...carTax, name: 'Gone' })
+    const paid = await savePayment(laptop, null, carTaxPaid(shared))
+    await copy(laptop, phone)
+    await saveRecurring(phone, shared, { ...carTax, name: 'Renamed' })
+    await savePayment(phone, paid, { ...carTaxPaid(shared), amount: money(5_900_000) })
+    await deleteRecurring(laptop, gone)
+    await saveRecurring(laptop, null, { ...carTax, name: 'New' })
+
+    await copy(laptop, phone)
+    await copy(phone, laptop)
+    expect(await readRecords(phone)).toEqual(await readRecords(laptop))
+    expect((await laptop.recurring.get(shared))?.name).toBe('Renamed')
+    expect((await laptop.payments.get(paid))?.amount).toEqual(money(5_900_000))
+    expect((await laptop.recurring.get(gone))?.deletedAt).not.toBeNull()
+  })
+
+  it('keeps a payment deleted on one device after the other edited it', async () => {
+    const id = await saveRecurring(laptop, null, carTax)
+    const paid = await savePayment(laptop, null, carTaxPaid(id))
+    await copy(laptop, phone)
+    await on('2026-12-18T13:00', () =>
+      savePayment(laptop, paid, { ...carTaxPaid(id), amount: money(5_900_000) }),
+    )
+    await on('2026-12-18T14:00', () => deletePayment(phone, paid))
+    await copy(phone, laptop)
+    await copy(laptop, phone)
+    expect((await laptop.payments.get(paid))?.deletedAt).not.toBeNull()
+    expect(await readRecords(phone)).toEqual(await readRecords(laptop))
+  })
+
+  it('keeps a deletion when the other device only entered a value later', async () => {
+    const id = await saveRecurring(laptop, null, carTax)
+    await copy(laptop, phone)
+    await deleteRecurring(phone, id)
+    // Later than the deletion by the clock, yet nothing was changed.
+    vi.spyOn(Date, 'now').mockReturnValue(Date.now() + 1_000)
+    await saveRecurring(laptop, id, carTax)
+    await copy(phone, laptop)
+    expect((await laptop.recurring.get(id))?.deletedAt).not.toBeNull()
+  })
+
+  it('hides the data and refuses a wrong password', async () => {
+    await saveRecurring(laptop, null, carTax)
+    const { file } = await exportBackup(laptop, PASSWORD, 'real')
+    expect(file).not.toContain('Example')
+    await expect(importBackup(phone, file, 'wrong', 'real')).rejects.toThrow('Wrong password')
+    expect(await phone.recurring.count()).toBe(0)
+  })
+
+  it.each([
+    ['another file', 'hello', 'not a Clover backup'],
+    ['a damaged file', '{"format":"clover-backup"}', 'This backup file is damaged'],
+    [
+      'a file cut short',
+      '{"format":"clover-backup","version":1,"sa',
+      'This backup file is damaged',
+    ],
+    ['a newer file', '{"format":"clover-backup","version":2,"new":1}', 'Update the app first'],
+  ])('explains %s', async (_name, file, message) => {
+    await expect(importBackup(phone, file, PASSWORD, 'real')).rejects.toThrow(message)
+  })
+
+  it('opens a file the way it says it was encrypted, within limits', async () => {
+    await saveRecurring(laptop, null, carTax)
+    const { file } = await exportBackup(laptop, PASSWORD, 'real')
+    const outer = JSON.parse(file) as Record<string, unknown>
+    expect(outer).toMatchObject({
+      version: 1,
+      key: 'PBKDF2-SHA-256',
+      iterations: 600_000,
+      cipher: 'AES-256-GCM',
+    })
+    const derive = vi.spyOn(crypto.subtle, 'deriveKey')
+    const change = (some: object) =>
+      importBackup(phone, JSON.stringify({ ...outer, ...some }), PASSWORD, 'real')
+    for (const some of [
+      { iterations: 99_999 },
+      { iterations: 10_000_001 },
+      { iterations: 600_000.5 },
+      { cipher: 'none' },
+      { salt: '' },
+    ]) {
+      await expect(change(some)).rejects.toThrow('This backup file is damaged')
+    }
+    expect(derive).not.toHaveBeenCalled()
+    // Another number of rounds makes another key.
+    await expect(change({ iterations: 100_000 })).rejects.toThrow('Wrong password')
+    expect(derive.mock.calls[0]?.[0]).toMatchObject({ iterations: 100_000 })
+    expect(await phone.recurring.count()).toBe(0)
+    const fewer = await encryptText(JSON.stringify(await contentsOf(laptop)), PASSWORD, 100_000)
+    expect((await importBackup(phone, fewer, PASSWORD, 'real')).added).toBe(1)
+  })
+
+  it('says it cannot tell a wrong password from damage', async () => {
+    await saveRecurring(laptop, null, carTax)
+    const { file } = await exportBackup(laptop, PASSWORD, 'real')
+    const outer = JSON.parse(file) as { data: string }
+    const data = `${outer.data.startsWith('A') ? 'B' : 'A'}${outer.data.slice(1)}`
+    const damaged = JSON.stringify({ ...outer, data })
+    for (const [text, password] of [
+      [damaged, PASSWORD],
+      [file, 'wrong'],
+    ] as const) {
+      const attempt = importBackup(phone, text, password, 'real')
+      await expect(attempt).rejects.toThrow('Wrong password, or the file is damaged.')
+    }
+    expect(await phone.recurring.count()).toBe(0)
+  })
+
+  it.each([
+    ['an unknown field', { category: 'bills' }],
+    ['an amount too large to add up', { amount: money(Number.MAX_SAFE_INTEGER) }],
+  ])('imports nothing when one record has %s', async (_name, change) => {
+    const good = bill('a')
+    const send = async (bad: object) => {
+      const contents = { version: 1, exportedAt: 1, ...records({ recurring: [good] }) }
+      const recurring = [good, { ...good, id: 'b', ...bad }]
+      return importBackup(
+        phone,
+        await encryptText(JSON.stringify({ ...contents, recurring }), PASSWORD),
+        PASSWORD,
+        'real',
+      )
+    }
+    await expect(send(change)).rejects.toThrow('cannot read')
+    expect(await phone.recurring.count()).toBe(0)
+    // Only that change is wrong with the file.
+    expect((await send({})).added).toBe(2)
+  })
+
+  it('refuses a file with a record twice, or without records', async () => {
+    const contents = { version: 1, exportedAt: 1, ...records({ recurring: [bill('a')] }) }
+    const twice = { ...contents, recurring: [...contents.recurring, ...contents.recurring] }
+    for (const text of [JSON.stringify(twice), 'not a record']) {
+      const file = await encryptText(text, PASSWORD)
+      await expect(importBackup(phone, file, PASSWORD, 'real')).rejects.toThrow('cannot read')
+    }
+    expect(await phone.recurring.count()).toBe(0)
+  })
+
+  describe('made by a dev app', () => {
+    const send = async (from: AppKind, to: AppKind) => {
+      const { file } = await exportBackup(laptop, PASSWORD, from)
+      return importBackup(phone, file, PASSWORD, to)
+    }
+
+    it('is refused by the real app, which stays as it was', async () => {
+      const id = await saveRecurring(laptop, null, carTax)
+      await copy(laptop, phone)
+      await saveRecurring(laptop, id, { ...carTax, name: 'Changed while testing' })
+      await saveRecurring(laptop, null, { ...carTax, name: 'Another' })
+      const before = await readRecords(phone)
+      await expect(send('dev', 'real')).rejects.toThrow(
+        'This backup is from a test app. Nothing was imported.',
+      )
+      expect(await readRecords(phone)).toEqual(before)
+    })
+
+    it.each(['dev', 'real'] as const)('a dev app opens one from a %s app', async (from) => {
+      await saveRecurring(laptop, null, carTax)
+      expect((await send(from, 'dev')).added).toBe(1)
+      expect(await readRecords(phone)).toEqual(await readRecords(laptop))
+    })
+  })
+
+  it('asks for an update when the file is from a newer version', async () => {
+    const contents = { version: 1000, exportedAt: 1, somethingNew: [] }
+    const file = await encryptText(JSON.stringify(contents), PASSWORD)
+    await expect(importBackup(phone, file, PASSWORD, 'real')).rejects.toThrow(
+      'Update the app first',
+    )
+  })
+
+  it('lists a payment of a bill the other device had deleted, but not a later correction', async () => {
+    // Each edit comes later than the one before.
+    let time = Date.now()
+    vi.spyOn(Date, 'now').mockImplementation(() => (time += 1_000))
+    const id = await saveRecurring(laptop, null, carTax)
+    const old = await saveRecurring(laptop, null, { ...carTax, name: 'Old' })
+    const paidOld = await savePayment(laptop, null, { ...carTaxPaid(old), note: 'Old' })
+    await copy(laptop, phone)
+    await deleteRecurring(laptop, id)
+    await deleteRecurring(laptop, old)
+    await savePayment(laptop, paidOld, { ...carTaxPaid(old), note: 'Old', amount: money(1) })
+    await savePayment(phone, null, carTaxPaid(id))
+    expect((await copy(phone, laptop)).toCheck).toEqual([
+      'Example car tax, 10 Dec: its bill was deleted',
+    ])
+    expect((await copy(laptop, phone)).toCheck).toEqual([])
+    expect((await copy(phone, laptop)).toCheck).toEqual([])
+  })
+
+  it('lists a due date paid on both devices', async () => {
+    const id = await saveRecurring(laptop, null, carTax)
+    await copy(laptop, phone)
+    await savePayment(laptop, null, carTaxPaid(id))
+    await savePayment(phone, null, carTaxPaid(id))
+    expect((await copy(phone, laptop)).toCheck).toEqual([
+      'Example car tax, due 15 May 2027: paid twice',
+    ])
+  })
+
+  it('does not take a bill it cannot read for a missing one', async () => {
+    const id = await saveRecurring(phone, null, carTax)
+    await savePayment(phone, null, carTaxPaid(id))
+    await phone.table('recurring').update(id, { name: 1 })
+    expect((await copy(laptop, phone)).toCheck).toEqual([])
+  })
+
+  it('still imports where a record here cannot be read', async () => {
+    await phone.table('payments').put({ id: 'broken', date: '2026-02-01', deletedAt: null })
+    await saveRecurring(laptop, null, carTax)
+    expect(await copy(laptop, phone)).toMatchObject({ added: 1, toCheck: [] })
+  })
+
+  it('still makes a backup when one record cannot be read, and names it', async () => {
+    const id = await saveRecurring(laptop, null, carTax)
+    await savePayment(laptop, null, carTaxPaid(id))
+    const broken = { ...carTaxPaid(id), id: 'broken', note: 'Odd one', amount: { amount: 1.5 } }
+    await laptop.table('payments').put(broken)
+    const { file, leftOut } = await exportBackup(laptop, PASSWORD, 'real')
+    expect(leftOut).toEqual(['Odd one, 10 Dec'])
+    await importBackup(phone, file, PASSWORD, 'real')
+    expect((await phone.payments.toArray()).map(({ note }) => note)).toEqual(['Example car tax'])
+    // Nothing is thrown away here either.
+    expect(await laptop.payments.count()).toBe(2)
+  })
+
+  it('names a record whose date cannot be read, and still makes a backup', async () => {
+    const id = await saveRecurring(laptop, null, carTax)
+    for (const date of ['31-01-2026', '2026-13-01', '2026-02-31']) {
+      await laptop.table('payments').put({ ...carTaxPaid(id), id: date, note: 'Odd one', date })
+    }
+    const { file, leftOut } = await exportBackup(laptop, PASSWORD, 'real')
+    expect([...leftOut].sort()).toEqual([
+      'Odd one, 2026-02-31',
+      'Odd one, 2026-13-01',
+      'Odd one, 31-01-2026',
+    ])
+    expect(await copy(laptop, phone)).toMatchObject({ added: 1 })
+    expect(file).not.toBe('')
+  })
+
+  it('says when something in the file stays deleted here', async () => {
+    const id = await saveRecurring(laptop, null, carTax)
+    const { file } = await exportBackup(laptop, PASSWORD, 'real')
+    await deleteRecurring(laptop, id)
+    expect(await importBackup(laptop, file, PASSWORD, 'real')).toMatchObject({
+      unchanged: 1,
+      stillDeleted: 1,
+    })
+  })
+})

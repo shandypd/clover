@@ -1,0 +1,70 @@
+# Puts each feature branch online as a dev app of its own, at an address that stays the same as
+# commits are added: feature/goals is at goals-clover.<account>.workers.dev.
+name: Dev app
+
+on:
+  push:
+    branches: ['feature/**']
+
+permissions:
+  contents: read
+  # To find what was put online last, for the list of changes.
+  actions: read
+
+# One at a time for each branch. Newer commits wait, and the list of changes covers any skipped.
+concurrency:
+  group: dev-${{ github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  dev:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    env:
+      BRANCH: ${{ github.ref_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
+      - run: pnpm install --frozen-lockfile
+      # Not the whole `pnpm check`: it runs before each commit, and beside this in check.yml. It goes in
+      # dist/, which is what wrangler.jsonc puts online.
+      - run: pnpm build:dev --outDir dist
+      - name: Name the app after the branch
+        run: |
+          name=$(.github/dev-app-name.sh "$BRANCH")
+          echo "APP=$name" >> "$GITHUB_ENV"
+      - name: Put it online
+        run: |
+          pnpm exec wrangler preview --name "$APP" --json > "$RUNNER_TEMP/preview.json"
+          if ! jq -er '.preview.urls[0]' "$RUNNER_TEMP/preview.json" > "$RUNNER_TEMP/url"; then
+            echo '::error::It has no address. Turn on the Preview address of the Worker in Cloudflare (see README.md).'
+            jq '{preview: (.preview | {name, slug, urls}), deployment: (.deployment | {urls})}' "$RUNNER_TEMP/preview.json"
+            exit 1
+          fi
+          echo "Online at $(cat "$RUNNER_TEMP/url")"
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+      - name: List the changes
+        run: |
+          last=$(gh run list --workflow dev.yml --branch "$BRANCH" --status success --limit 1 --json headSha --jq '.[0].headSha // empty')
+          # After a rebase the last commit may be gone from here, and its changes have new commits.
+          if [ -n "$last" ] && git cat-file -e "$last^{commit}" 2>/dev/null; then
+            range="$last...HEAD"; since='Since the last time'
+          else
+            range='origin/main...HEAD'; since='Since main'
+          fi
+          {
+            echo "## $APP"
+            echo
+            echo "Open it: $(cat "$RUNNER_TEMP/url")"
+            echo
+            echo "### $since"
+            echo
+            git log --cherry-pick --right-only --no-merges --format='- %s (%h)' "$range"
+          } >> "$GITHUB_STEP_SUMMARY"
+        env:
+          GH_TOKEN: ${{ github.token }}

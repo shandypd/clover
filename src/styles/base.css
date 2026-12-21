@@ -1,0 +1,42 @@
+* {
+  box-sizing: border-box;
+}
+
+/* Nothing here needs a refresh, and a pull on a sheet would otherwise reload the app. */
+html,
+body {
+  overscroll-behavior: none;
+}
+
+body {
+  margin: 0;
+}
+
+/* Room at the foot for the tab bar, and the phone's own bar below it. */
+main {
+  view-transition-name: content;
+  max-width: 40rem;
+  margin: 0 auto;
+  padding: max(1.25rem, env(safe-area-inset-top)) max(1rem, env(safe-area-inset-right))
+    calc(7rem + env(safe-area-inset-bottom)) max(1rem, env(safe-area-inset-left));
+}
+
+h1 {
+  font-size: var(--text-title);
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  line-height: 1.2;
+  margin: 0;
+}
+
+h2 {
+  font-size: var(--text-body);
+  font-weight: 700;
+  margin: 0;
+}
+
+small {
+  color: var(--muted);
+  font-weight: normal;
+  font-size: var(--text-detail);
+}
