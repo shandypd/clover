@@ -12,8 +12,16 @@ export function dayBeforeThis(day: string): string {
 /** For a figure that gets smaller instead of breaking. The styles need how long it is. */
 export const fitted = (figure: string) => ({ '--length': figure.length }) as CSSProperties
 
-/** Such as "20 Dec", with the year when it is not this one. */
+/** Such as "20 Dec", with the year when it is far off, or long past. */
 export const dueDay = showDate
+
+/** When a bill ends, or ended. Nothing is due after that day. */
+export const endText = (endDate: string, today: string) =>
+  endDate < today
+    ? `Ended ${dueDay(endDate, today)}`
+    : endDate === today
+      ? 'Ends today'
+      : `Ends ${dueDay(endDate, today)}`
 
 /** Such as "December", with the year when it is not this one. */
 export const periodShort = ({ year, month }: MonthPeriod, today: string) =>

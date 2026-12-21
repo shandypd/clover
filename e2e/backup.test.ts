@@ -25,7 +25,7 @@ it('new phone: a backup brings everything back', async () => {
   await phone.tap('Import backup')
   await phone.see('2 added')
   await phone.tap('Bills')
-  await phone.see('Internet\nDue 18 Jan 2027\n300.000')
+  await phone.see('Internet\nDue 18 Jan\n300.000')
 })
 
 it('import: what happened is on the screen', async () => {

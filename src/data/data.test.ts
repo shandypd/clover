@@ -2,12 +2,18 @@ import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { money, type Money } from '../domain/money.ts'
 import type { Recurring } from '../domain/records.ts'
-import { nextDue, termsAt, withNext } from '../domain/recurring.ts'
+import { nextDue, setAside, termsAt, withNext } from '../domain/recurring.ts'
 import { bill, carTax, carTaxPaid, records } from '../testData.ts'
 import { exportBackup, importBackup, type AppKind } from './backup.ts'
 import { CloverDatabase, readRecords } from './db.ts'
 import { encryptText } from './encryption.ts'
-import { deletePayment, deleteRecurring, savePayment, saveRecurring } from './repository.ts'
+import {
+  addPaidBill,
+  deletePayment,
+  deleteRecurring,
+  savePayment,
+  saveRecurring,
+} from './repository.ts'
 
 const PASSWORD = 'correct horse battery'
 let laptop: CloverDatabase
@@ -202,12 +208,114 @@ describe('paying a bill', () => {
     await saveRecurring(laptop, id, { ...carTax, firstDue: '2028-03-01' })
   })
 
+  it('refuses a correction that would cover a due date paid since', async () => {
+    const internet = { ...carTax, name: 'Internet', firstDue: '2026-10-05', everyMonths: 1 }
+    const id = await saveRecurring(laptop, null, { ...internet, amount: money(300_000) })
+    const month = (on: string) => ({
+      ...carTaxPaid(id),
+      date: on,
+      due: on,
+      months: 1,
+      amount: money(300_000),
+    })
+    const october = await savePayment(laptop, null, month('2026-10-05'))
+    await savePayment(laptop, null, month('2026-11-05'))
+    const longer = { ...month('2026-10-05'), months: 3, amount: money(900_000) }
+    await expect(savePayment(laptop, october, longer)).rejects.toThrow(
+      '5 Nov is paid already. Choose 1 month or fewer.',
+    )
+    expect((await laptop.payments.get(october))?.months).toBe(1)
+    await savePayment(laptop, october, { ...month('2026-10-05'), amount: money(310_000) })
+    expect((await laptop.payments.get(october))?.amount).toEqual(money(310_000))
+  })
+
+  it('corrects a payment from before the next due date was moved', async () => {
+    const internet = { ...carTax, name: 'Internet', firstDue: '2026-12-05', everyMonths: 1 }
+    const id = await saveRecurring(laptop, null, { ...internet, amount: money(300_000) })
+    const month = (due: string) => ({
+      ...carTaxPaid(id),
+      date: '2026-12-05',
+      due,
+      months: 1,
+      amount: money(300_000),
+    })
+    const early = await savePayment(laptop, null, month('2026-12-05'))
+    await saveRecurring(laptop, id, { ...internet, amount: money(300_000), firstDue: '2026-12-20' })
+    await savePayment(laptop, null, month('2026-12-20'))
+    await savePayment(laptop, early, { ...month('2026-12-05'), amount: money(310_000) })
+    expect((await laptop.payments.get(early))?.amount).toEqual(money(310_000))
+  })
+
+  it('corrects the amount of an imported payment that already covers a later one', async () => {
+    const internet = { ...carTax, name: 'Internet', firstDue: '2026-10-05', everyMonths: 1 }
+    const id = await saveRecurring(laptop, null, { ...internet, amount: money(300_000) })
+    const fields = { ownerId: 'self', createdAt: 1, updatedAt: 1, deletedAt: null }
+    const month = (due: string, months: number) => ({
+      ...carTaxPaid(id),
+      date: due,
+      due,
+      months,
+      amount: money(300_000 * months),
+    })
+    await laptop.payments.bulkPut([
+      { ...month('2026-10-05', 3), ...fields, id: 'october' },
+      { ...month('2026-11-05', 1), ...fields, id: 'november' },
+    ])
+    await savePayment(laptop, 'october', { ...month('2026-10-05', 3), amount: money(890_000) })
+    expect((await laptop.payments.get('october'))?.amount).toEqual(money(890_000))
+    // Reaching further still refuses.
+    await expect(savePayment(laptop, 'october', month('2026-10-05', 4))).rejects.toThrow(
+      '5 Nov is paid already',
+    )
+  })
+
   it('keeps and corrects payments after the bill was deleted', async () => {
     const { id, payment } = await setUp()
     const paid = await savePayment(laptop, null, payment(due))
     await deleteRecurring(laptop, id)
     await savePayment(laptop, paid, { ...payment(due), amount: money(5_900_000) })
     expect((await laptop.payments.get(paid))?.amount).toEqual(money(5_900_000))
+  })
+})
+
+describe('adding a bill paid before', () => {
+  const carTax2027 = { ...carTax, firstDue: '2027-03-10', amount: money(2_400_000) }
+
+  it('saves its last payment, for the due date one period before the next', async () => {
+    const id = await addPaidBill(laptop, carTax2027, '2026-03-10')
+    const all = await readRecords(laptop)
+    expect(all.payments).toMatchObject([
+      { billId: id, date: '2026-03-10', due: '2026-03-10', months: 12, amount: money(2_400_000) },
+    ])
+    const saved = all.recurring.find((one) => one.id === id) as Recurring
+    expect(nextDue(saved, all.payments)).toBe('2027-03-10')
+    // Saved from March to February, 200.000 a month, so 10 months by December.
+    const plan = setAside(all, '2026-12-21')
+    expect([plan.monthly.amount, plan.shouldHave.amount]).toEqual([200_000, 2_000_000])
+    expect(plan.dues.some(({ overdue }) => overdue)).toBe(false)
+  })
+
+  it('moves its last payment along when the next due date is corrected', async () => {
+    const yearly = { ...carTax, firstDue: '2027-12-01', amount: money(1_200_000) }
+    const id = await on('2026-11-20', () => addPaidBill(laptop, yearly, '2025-11-28'))
+    await on('2026-11-20', () => saveRecurring(laptop, id, { ...yearly, firstDue: '2026-11-30' }))
+    const all = await readRecords(laptop)
+    expect(all.payments).toMatchObject([{ date: '2025-11-28', due: '2025-11-30', months: 12 }])
+    const plan = setAside(all, '2026-11-20')
+    expect(plan.dues.map(({ due }) => due)).toEqual(['2026-11-30', '2027-11-30'])
+    expect(plan.dues[0]).toMatchObject({ overdue: false, saving: { from: '2025-11-01' } })
+  })
+
+  it('refuses a last payment after today, or not before the next due date', async () => {
+    await expect(addPaidBill(laptop, carTax2027, '2026-12-19')).rejects.toThrow(
+      'Last paid cannot be in the future',
+    )
+    const soon = { ...carTax2027, firstDue: '2026-12-10' }
+    await expect(addPaidBill(laptop, soon, '2026-12-10')).rejects.toThrow(
+      'Last paid must be before 10 Dec',
+    )
+    expect(await laptop.recurring.count()).toBe(0)
+    expect(await laptop.payments.count()).toBe(0)
   })
 })
 
@@ -439,9 +547,7 @@ describe('backup', () => {
     await copy(laptop, phone)
     await savePayment(laptop, null, carTaxPaid(id))
     await savePayment(phone, null, carTaxPaid(id))
-    expect((await copy(phone, laptop)).toCheck).toEqual([
-      'Example car tax, due 15 May 2027: paid twice',
-    ])
+    expect((await copy(phone, laptop)).toCheck).toEqual(['Example car tax, due 15 May: paid twice'])
   })
 
   it('does not take a bill it cannot read for a missing one', async () => {

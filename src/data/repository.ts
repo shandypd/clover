@@ -10,8 +10,9 @@ import {
   type Recurring,
   type TableName,
 } from '../domain/records.ts'
-import { lastPaidDue, nextDue } from '../domain/recurring.ts'
-import { isFuture, showDate } from '../domain/rules.ts'
+import { monthOf } from '../domain/period.ts'
+import { dueBefore, lastPayment, nextDue } from '../domain/recurring.ts'
+import { covers, isFuture, showDate } from '../domain/rules.ts'
 import type { CloverDatabase } from './db.ts'
 
 interface Stored {
@@ -107,11 +108,41 @@ export const savePayment = (
 ) =>
   save(db, 'payments', paymentSchema, id, draft, seen, async (existing) => {
     refuseFuture(draft.date, existing?.date, 'The date')
-    if (draft.billId === existing?.billId && draft.due === existing.due) return
+    const payments = await db.payments.toArray()
     const bill = await db.recurring.get(draft.billId)
+    // One that already overlaps, as after an import, can still be corrected within what it covered.
+    if (!existing || !coversNoMore(draft, existing))
+      refuseOverlap(draft, existing?.id, bill, payments)
+    if (draft.billId === existing?.billId && draft.due === existing.due) return
     if (!bill || bill.deletedAt !== null) throw new Error('This bill was deleted')
-    if (nextDue(bill, await db.payments.toArray()) !== draft.due) throw changedError()
+    if (nextDue(bill, payments) !== draft.due) throw changedError()
   })
+
+/** Whether a payment covers only months of the same bill that it covered already. */
+const coversNoMore = (draft: PaymentDraft, existing: Payment) =>
+  draft.billId === existing.billId &&
+  draft.due >= existing.due &&
+  monthOf(draft.due) + draft.months <= monthOf(existing.due) + existing.months
+
+/** Throws when a payment would cover the due date of a later one of the same bill. */
+function refuseOverlap(
+  draft: PaymentDraft,
+  id: string | undefined,
+  bill: Recurring | undefined,
+  payments: readonly Payment[],
+) {
+  // One from before the first due date was made before that was moved, and covers no more.
+  if (bill && draft.due < bill.firstDue) return
+  const later = payments
+    .filter((other) => other.billId === draft.billId && other.id !== id && other.deletedAt === null)
+    .filter((other) => other.due > draft.due && covers(draft, monthOf(other.due)))
+    .sort((a, b) => a.due.localeCompare(b.due))[0]
+  if (!later) return
+  const most = monthOf(later.due) - monthOf(draft.due)
+  throw new Error(
+    `${showDate(later.due)} is paid already. Choose ${most} month${most === 1 ? '' : 's'} or fewer.`,
+  )
+}
 
 /** The bill is due again for what the payment covered. */
 export const deletePayment = (db: CloverDatabase, id: string) => remove(db, 'payments', id)
@@ -125,10 +156,45 @@ export const saveRecurring = (
 ) =>
   save(db, 'recurring', recurringSchema, id, draft, seen, async (existing) => {
     if (!existing || draft.firstDue === existing.firstDue) return
-    const paid = lastPaidDue(existing, await db.payments.toArray())
-    if (paid && draft.firstDue <= paid) {
-      throw new Error(`Next due must be after ${showDate(paid)}, which is already paid`)
+    const last = lastPayment(existing, await db.payments.toArray())
+    if (!last || draft.firstDue > last.due) return
+    // The last payment given when adding the bill has a due date the user never typed, so it follows.
+    if (last.due === dueBefore(existing)) {
+      await save(
+        db,
+        'payments',
+        paymentSchema,
+        last.id,
+        { ...last, due: dueBefore(draft) },
+        undefined,
+      )
+      return
     }
+    throw new Error(`Next due must be after ${showDate(last.due)}, which is already paid`)
+  })
+
+/**
+ * A new bill that was already paid before: its last payment is saved with it, at its price and for
+ * one period, for the due date one period before the next. Saving then counts from that payment.
+ */
+export const addPaidBill = (db: CloverDatabase, draft: RecurringDraft, lastPaid: string) =>
+  db.transaction('rw', db.recordTables, async () => {
+    refuseFuture(lastPaid, null, 'Last paid')
+    if (lastPaid >= draft.firstDue) {
+      throw new Error(`Last paid must be before ${showDate(draft.firstDue)}, when it is due next`)
+    }
+    const billId = await saveRecurring(db, null, draft)
+    const payment: PaymentDraft = {
+      date: lastPaid,
+      amount: draft.amount,
+      billId,
+      due: dueBefore(draft),
+      months: draft.everyMonths,
+      setsPrice: false,
+      note: draft.name,
+    }
+    await save(db, 'payments', paymentSchema, null, payment, undefined)
+    return billId
   })
 
 /** Payments already made stay, so that a backup still has them. */

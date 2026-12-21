@@ -1,11 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { bill, deleted, payment, records } from '../testData.ts'
+import { bill, deleted, payment } from '../testData.ts'
 import { rowsOf } from './dueRows.ts'
 import { incomingWins, type Mergeable } from './merge.ts'
 import { money } from './money.ts'
-import { monthAt, monthOf, periodRange } from './period.ts'
+import { monthAt, periodRange } from './period.ts'
 import type { Payment, RecordSet, Recurring } from './records.ts'
-import { nextDue, perMonth, setAside, termsAt, withNext } from './recurring.ts'
+import { nextDue, perMonth, setAside, termsAt, withNext, withTerms } from './recurring.ts'
 import { ruleProblems } from './rules.ts'
 
 /**
@@ -74,6 +74,21 @@ function anyHistory(random: Random): RecordSet {
   return { recurring: bills, payments }
 }
 
+/** The same history, with the price of some bills changed or corrected on days up to today. */
+function withPriceChanges(all: RecordSet, random: Random): RecordSet {
+  const recurring = all.recurring.map((one) => {
+    let changed = one
+    for (let times = random(3); times > 0; times--) {
+      const terms = { amount: money(1 + random(5_000_000)), everyMonths: one.everyMonths }
+      const how = random(4) === 0 ? 'fix' : 'new'
+      const due = nextDue(changed, all.payments)
+      changed = withTerms(changed, all.payments, due, terms, how, dayIn(random))
+    }
+    return changed
+  })
+  return { ...all, recurring }
+}
+
 const MONTHS = listOf(14, (index) => monthAt(2025 * 12 + 10 + index))
 
 /** Runs a check on every history, and says which one broke it. */
@@ -95,21 +110,64 @@ const sum = (list: readonly { amount: number }[]) =>
 
 describe('any history', () => {
   it(
-    'sets aside each month what the rows add up to, and lists every bill still to pay',
-    inEvery((all) => {
+    'sets aside each month what the bills add up to, and lists every bill still to pay',
+    inEvery((history, random) => {
+      const all = withPriceChanges(history, random)
       const plan = setAside(all, TODAY)
-      expect(plan.usual.amount).toBe(sum(plan.dues.map(({ usual }) => usual)))
-      expect(plan.target.amount).toBe(sum(plan.dues.map(({ target }) => target)))
+      expect(plan.monthly.amount).toBe(sum(plan.dues.map(({ saving }) => saving.monthly)))
       const rows = rowsOf(plan.dues, TODAY)
       const listed = new Set(rows.map(({ due }) => due.bill.id))
       for (const one of all.recurring.filter(({ deletedAt }) => deletedAt === null)) {
         const due = nextDue(one, all.payments)
         const owed = one.endDate === null || due <= one.endDate
         expect(listed.has(one.id), one.id).toBe(owed)
+        // From the oldest unpaid due date on, each one counts.
+        const first = plan.dues.find(({ bill }) => bill.id === one.id)
+        expect(first?.due).toBe(owed ? due : undefined)
       }
-      // A bill being saved for asks its share of a month, never more.
-      for (const due of plan.dues) {
-        if (due.usual.amount > 0) expect(due.usual).toEqual(due.monthly)
+    }),
+  )
+
+  it(
+    'counts each missed or due this month in full, and has each later one by the month before',
+    inEvery((history, random) => {
+      const all = withPriceChanges(history, random)
+      const plan = setAside(all, TODAY)
+      expect(plan.shouldHave.amount).toBeLessThanOrEqual(sum(plan.dues.map(({ price }) => price)))
+      expect(plan.shouldHave.amount).toBe(sum(plan.dues.map(({ saving }) => saving.shouldHave)))
+      for (const { bill: one, due, price, saving } of plan.dues) {
+        if (due <= plan.monthEnd) {
+          expect(saving.shouldHave, due).toEqual(price)
+          expect(saving.monthly, due).toEqual(money(0))
+          continue
+        }
+        // By the end of its last month, the months have asked for the whole price.
+        const then = setAside(all, saving.until).dues
+        const same = then.find((other) => other.bill.id === one.id && other.due === due)
+        expect(same?.saving.shouldHave, due).toEqual(price)
+      }
+    }),
+  )
+
+  it(
+    'never changes what to set aside each month when a bill is paid on its due date',
+    inEvery((history, random) => {
+      const all = withPriceChanges(history, random)
+      for (const one of all.recurring.filter(({ deletedAt }) => deletedAt === null)) {
+        const due = nextDue(one, all.payments)
+        if (one.endDate !== null && due > one.endDate) continue
+        const terms = termsAt(one, all.payments, due)
+        const paid = payment(`${one.id} on time`, {
+          date: due,
+          amount: terms.amount,
+          billId: one.id,
+          due,
+          months: terms.everyMonths,
+          setsPrice: false,
+          note: one.name,
+        })
+        const after = { ...all, payments: [...all.payments, paid] }
+        expect(setAside(after, due).monthly, `${one.id} ${due}`).toEqual(setAside(all, due).monthly)
       }
     }),
   )
@@ -122,8 +180,8 @@ describe('any history', () => {
         payments: [...all.payments].reverse(),
       }
       const figures = (records: RecordSet) => {
-        const { usual, target, dues } = setAside(records, TODAY)
-        return { usual, target, dues: dues.map(({ bill: one, due }) => [one.id, due]) }
+        const { monthly, shouldHave, dues } = setAside(records, TODAY)
+        return { monthly, shouldHave, dues: dues.map(({ bill: one, due }) => [one.id, due]) }
       }
       expect(figures(reversed)).toEqual(figures(all))
       expect(ruleProblems(reversed, TODAY).sort()).toEqual(ruleProblems(all, TODAY).sort())
@@ -177,12 +235,6 @@ describe('any history', () => {
             expect(share(edited, month)).toEqual(share(before, month))
           }
         }
-        const row = setAside(records({ recurring: [edited], payments }), TODAY).dues[0]
-        if (!row) continue
-        // A payment for this month or a later one decides what the months up to it count.
-        const paid = payments.some(({ due, months }) => monthOf(due) + months > monthOf(TODAY))
-        if (paid) continue
-        expect(share(edited, monthAt(monthOf(TODAY)))).toEqual(row.monthly)
       }
     }),
   )

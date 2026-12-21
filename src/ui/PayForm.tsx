@@ -20,6 +20,8 @@ export function PayForm(props: {
   paying: Due | Payment
   records: RecordSet
   today: string
+  /** Called with the bill's id once a new payment is saved, just before the dialog closes. */
+  onPaid?: (billId: string) => void
   onClose: () => void
 }) {
   const { paying, records, today, onClose } = props
@@ -65,6 +67,7 @@ export function PayForm(props: {
       } else {
         const setsPrice = keep && (longer || different)
         await savePayment(db, null, { ...fields, due, months, setsPrice })
+        props.onPaid?.(fields.billId)
       }
     })
   }

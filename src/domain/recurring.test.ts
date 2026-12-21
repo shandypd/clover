@@ -24,13 +24,6 @@ const internet = bill('internet', {
   amount: money(400_000),
   everyMonths: 1,
 })
-const water = bill('water', {
-  name: 'Water',
-  firstDue: '2027-01-10',
-  amount: money(300_000),
-  everyMonths: 2,
-})
-const insurance = bill('insurance', { firstDue: '2027-03-10', amount: money(3_600_000) })
 const carTax = bill('carTax')
 
 const paid = (one: Recurring, due: string, overrides: Partial<Payment> = {}, months?: number) =>
@@ -76,63 +69,40 @@ describe('next due', () => {
 })
 
 describe('set aside', () => {
-  const all = [internet, water, insurance, carTax]
-
-  it('asks each month for the share of what is coming, and what should be saved by now', () => {
-    const result = setAside(plan(all), TODAY)
-    expect(result.dues.map(({ due, usual, target }) => [due, usual.amount, target.amount])).toEqual(
-      [
-        ['2026-12-20', 0, 400_000],
-        ['2027-01-10', 150_000, 150_000],
-        ['2027-01-20', 400_000, 0],
-        ['2027-03-10', 300_000, 2_700_000],
-        ['2027-05-15', 500_000, 3_500_000],
-      ],
-    )
-    expect(result.usual).toEqual(money(1_350_000))
-    expect(result.target).toEqual(money(6_750_000))
-  })
-
-  it('stays the same when a bill due this month is paid', () => {
-    const payment = paid(internet, '2026-12-20')
-    expect(setAside(plan(all, [payment]), TODAY).usual).toEqual(money(1_350_000))
-  })
-
-  it('pauses after a year paid at once', () => {
-    const year = paid(internet, '2026-12-20', { amount: money(4_000_000) }, 12)
-    const result = setAside(plan(all, [year]), TODAY)
-    expect(result.usual).toEqual(money(950_000))
-    const ahead = result.dues.find((one) => one.bill.id === 'internet')
-    expect(ahead).toMatchObject({ due: '2027-12-20', paidAhead: true, notYet: true })
-  })
-
-  it('lists every missed payment', () => {
+  it('lists every missed payment and counts each in full, and the next saves as if paid', () => {
     const missed = bill('missed', { ...internet, id: 'missed', firstDue: '2026-10-20' })
-    const { dues, usual } = setAside(plan([missed]), TODAY)
+    const { dues, monthly, shouldHave } = setAside(plan([missed]), TODAY)
     expect(dues.map(({ due, overdue }) => [due, overdue])).toEqual([
       ['2026-10-20', true],
       ['2026-11-20', true],
       ['2026-12-20', false],
       ['2027-01-20', false],
     ])
-    expect(usual).toEqual(money(400_000))
+    // October, November and December in full, and January's share from December.
+    expect(monthly).toEqual(money(400_000))
+    expect(shouldHave).toEqual(money(1_600_000))
   })
 
-  it('is not paid ahead when only the first due date is far off', () => {
-    const far = bill('far', { firstDue: '2028-05-15' })
-    expect(setAside(plan([far]), TODAY).dues[0]).toMatchObject({
-      notYet: true,
-      paidAhead: false,
-    })
+  it('pauses after a year paid at once, until the month before the next one', () => {
+    const year = paid(internet, '2026-12-20', { amount: money(4_000_000) }, 12)
+    const { dues, monthly } = setAside(plan([internet], [year]), TODAY)
+    expect(monthly).toEqual(money(0))
+    expect(dues[0]).toMatchObject({ due: '2027-12-20', saving: { from: '2027-11-01' } })
   })
 
   it('stops after the end', () => {
     const ending = { ...internet, endDate: '2026-12-31' }
     expect(setAside(plan([ending]), TODAY).dues).toHaveLength(1)
+    const ended = { ...internet, endDate: '2026-12-01' }
+    expect(setAside(plan([ended]), TODAY)).toMatchObject({ dues: [], shouldHave: money(0) })
   })
 
-  describe('worked example: Netflix every month and a yearly car tax, on 20 December', () => {
-    const DAY = '2026-12-20'
+  it('names the last day of this month', () => {
+    expect(setAside(plan([]), TODAY).monthEnd).toBe('2026-12-31')
+  })
+
+  describe('worked examples, on 21 December 2026', () => {
+    const DAY = '2026-12-21'
     const netflix = bill('netflix', {
       name: 'Netflix',
       startDate: '2026-12-01',
@@ -140,46 +110,179 @@ describe('set aside', () => {
       amount: money(186_000),
       everyMonths: 1,
     })
-    const yearlyTax = bill('car', {
-      name: 'Car tax',
-      startDate: '2026-12-01',
-      firstDue: '2027-06-15',
-      amount: money(2_400_000),
-      everyMonths: 12,
-    })
-    const paidOn15 = payment('netflix paid', {
+    const netflixPaid = payment('netflix paid', {
       date: '2026-12-15',
       amount: money(186_000),
       billId: 'netflix',
       due: '2026-12-15',
       months: 1,
-      note: 'Netflix',
+    })
+    const newCarTax = bill('car', {
+      name: 'Car tax',
+      startDate: DAY,
+      firstDue: '2027-06-15',
+      amount: money(2_400_000),
+      everyMonths: 12,
+    })
+    const insurance = bill('insurance', {
+      name: 'Insurance',
+      startDate: '2026-01-10',
+      firstDue: '2026-03-01',
+      amount: money(3_000_000),
+      everyMonths: 12,
+    })
+    const insurancePaid = payment('insurance paid', {
+      date: '2026-03-01',
+      amount: money(3_000_000),
+      billId: 'insurance',
+      due: '2026-03-01',
+      months: 12,
+    })
+    const figures = (recurring: Recurring[], payments: Payment[] = [], day = DAY) => {
+      const { monthly, shouldHave } = setAside(plan(recurring, payments), day)
+      return [monthly.amount, shouldHave.amount]
+    }
+    const savingOf = (one: Recurring, payments: Payment[] = []) =>
+      setAside(plan([one], payments), DAY).dues[0]?.saving
+
+    it('1. Netflix paid on 15 December saves its price in December', () => {
+      expect(savingOf(netflix, [netflixPaid])).toMatchObject({
+        from: '2026-12-01',
+        until: '2026-12-31',
+        share: money(186_000),
+      })
+      expect(figures([netflix], [netflixPaid])).toEqual([186_000, 186_000])
     })
 
-    it('sets aside 186.000 and 200.000 each month', () => {
-      expect(setAside(plan([netflix, yearlyTax]), DAY).usual).toEqual(money(386_000))
-      // Saved in another order.
-      expect(setAside(plan([yearlyTax, netflix]), DAY).usual).toEqual(money(386_000))
+    it('2. a car tax added today saves over the 6 months before June', () => {
+      expect(savingOf(newCarTax)).toMatchObject({
+        from: '2026-12-01',
+        until: '2027-05-31',
+        share: money(400_000),
+      })
+      expect(figures([newCarTax])).toEqual([400_000, 400_000])
     })
 
-    it('stays at 386.000 once Netflix is paid, which is next due on 15 January', () => {
-      const result = setAside(plan([netflix, yearlyTax], [paidOn15]), DAY)
-      expect(result.usual).toEqual(money(386_000))
-      expect(nextDue(netflix, [paidOn15])).toBe('2027-01-15')
-      expect(result.dues.map(({ bill, due }) => [bill.name, due])).toEqual([
-        ['Netflix', '2027-01-15'],
-        ['Car tax', '2027-06-15'],
+    it('3. insurance paid in March saves from then, 10 of 12 months by December', () => {
+      expect(savingOf(insurance, [insurancePaid])).toMatchObject({
+        from: '2026-03-01',
+        until: '2027-02-28',
+        share: money(250_000),
+      })
+      expect(figures([insurance], [insurancePaid])).toEqual([250_000, 2_500_000])
+    })
+
+    it('adds the three up, in any order, and two of them when stopped halfway', () => {
+      const payments = [netflixPaid, insurancePaid]
+      expect(figures([netflix, newCarTax, insurance], payments)).toEqual([836_000, 3_086_000])
+      expect(figures([insurance, newCarTax, netflix], [...payments].reverse())).toEqual([
+        836_000, 3_086_000,
+      ])
+      expect(figures([netflix, newCarTax], [netflixPaid])).toEqual([586_000, 586_000])
+    })
+
+    it('4. a missed Netflix adds its price to what to have, and January saves as if it were paid', () => {
+      expect(figures([netflix, newCarTax])).toEqual([586_000, 772_000])
+    })
+
+    it('5. rounds each month up, and the last takes what is left, so they add up to the price', () => {
+      const quarterly = bill('quarterly', {
+        startDate: DAY,
+        firstDue: '2027-03-10',
+        amount: money(1_000_000),
+        everyMonths: 3,
+      })
+      expect(savingOf(quarterly)).toMatchObject({ until: '2027-02-28', share: money(333_334) })
+      expect(figures([quarterly])).toEqual([333_334, 333_334])
+      // 333.334, then what is left over two months, then what is left.
+      expect(figures([quarterly], [], '2027-01-31')).toEqual([333_333, 666_667])
+      expect(figures([quarterly], [], '2027-02-28')).toEqual([333_333, 1_000_000])
+    })
+
+    it('6. a car tax paid two years ahead starts saving a year before its next due', () => {
+      const ahead = bill('car', { ...newCarTax, startDate: '2026-01-10', firstDue: '2026-06-15' })
+      const twoYears = payment('two years', {
+        date: '2026-06-15',
+        amount: money(4_800_000),
+        billId: 'car',
+        due: '2026-06-15',
+        months: 24,
+      })
+      expect(savingOf(ahead, [twoYears])).toMatchObject({
+        from: '2027-06-01',
+        until: '2028-05-31',
+      })
+      expect(figures([ahead], [twoYears])).toEqual([0, 0])
+    })
+  })
+})
+
+describe('worked examples of the rules of 21 December 2026', () => {
+  const yearly = (amount: number) => ({ amount: money(amount), everyMonths: 12 })
+  const monthlyFigures = (recurring: Recurring[], payments: Payment[], day: string) => {
+    const { monthly, shouldHave } = setAside(plan(recurring, payments), day)
+    return [monthly.amount, shouldHave.amount]
+  }
+
+  describe('A. a price that changes while saving', () => {
+    const car = bill('car', {
+      name: 'Car tax',
+      startDate: '2026-12-21',
+      firstDue: '2027-06-15',
+      ...yearly(3_600_000),
+    })
+    const JANUARY = '2027-01-10'
+    const raised = withTerms(car, [], car.firstDue, yearly(4_200_000), 'new', JANUARY)
+
+    it('keeps what December asked, and spreads the rest over the months left', () => {
+      expect(monthlyFigures([raised], [], JANUARY)).toEqual([720_000, 1_320_000])
+      expect(monthlyFigures([raised], [], '2027-02-10')).toEqual([720_000, 2_040_000])
+      expect(monthlyFigures([raised], [], '2027-05-31')).toEqual([720_000, 4_200_000])
+    })
+
+    it('in the other order, a price set in December asks the same every month', () => {
+      const early = withTerms(car, [], car.firstDue, yearly(4_200_000), 'new', '2026-12-21')
+      expect(monthlyFigures([early], [], '2026-12-21')).toEqual([700_000, 700_000])
+      expect(monthlyFigures([early], [], JANUARY)).toEqual([700_000, 1_400_000])
+      expect(monthlyFigures([early], [], '2027-05-31')).toEqual([700_000, 4_200_000])
+    })
+
+    it('stopped halfway, on 10 January before the change, January asks the old share', () => {
+      expect(monthlyFigures([car], [], JANUARY)).toEqual([600_000, 1_200_000])
+    })
+  })
+
+  describe('B. paying never changes what to set aside each month', () => {
+    const netflix = bill('netflix', {
+      name: 'Netflix',
+      startDate: '2026-11-01',
+      firstDue: '2026-12-05',
+      amount: money(186_000),
+      everyMonths: 1,
+    })
+    const december = paid(netflix, '2026-12-05', { date: '2026-12-05' })
+    const january = paid(netflix, '2027-01-05', { date: '2027-01-05' })
+
+    it('saves for February in January while January is unpaid', () => {
+      expect(monthlyFigures([netflix], [december], '2027-01-02')).toEqual([186_000, 372_000])
+      expect(monthlyFigures([netflix], [december], '2027-01-05')).toEqual([186_000, 372_000])
+    })
+
+    it('asks the same each month once January is paid on its day', () => {
+      expect(monthlyFigures([netflix], [december, january], '2027-01-05')).toEqual([
+        186_000, 186_000,
       ])
     })
+  })
 
-    it('shows Netflix missed while it is unpaid', () => {
-      const [first] = setAside(plan([netflix, yearlyTax]), DAY).dues
-      expect(first).toMatchObject({ due: '2026-12-15', overdue: true })
+  it('C. every missed payment counts in full, and the next saves from the last one', () => {
+    const missed = bill('missed', {
+      startDate: '2026-09-20',
+      firstDue: '2026-10-05',
+      amount: money(100_000),
+      everyMonths: 1,
     })
-
-    it('sets aside 200.000 with only the car tax', () => {
-      expect(setAside(plan([yearlyTax]), DAY).usual).toEqual(money(200_000))
-    })
+    expect(monthlyFigures([missed], [], '2026-12-21')).toEqual([100_000, 400_000])
   })
 })
 
@@ -194,8 +297,9 @@ describe('a new price', () => {
   )
 
   it('is set aside each month', () => {
-    expect(setAside(plan([carTax]), TODAY).usual).toEqual(money(500_000))
-    expect(setAside(plan([dearer]), TODAY).usual).toEqual(money(550_000))
+    // Saved from December to April.
+    expect(setAside(plan([carTax]), TODAY).monthly).toEqual(money(1_200_000))
+    expect(setAside(plan([dearer]), TODAY).monthly).toEqual(money(1_320_000))
   })
 
   describe('of a bill not due yet', () => {
@@ -221,9 +325,11 @@ describe('a new price', () => {
 
     it('counts from this month on', () => {
       expect(shares(raised)).toEqual([200_000, 300_000, 300_000, 300_000, 300_000, 300_000])
+      // Saved from September, when it was added, to December.
       expect(setAside(plan([raised]), NOVEMBER).dues[0]).toMatchObject({
-        monthly: money(300_000),
-        usual: money(300_000),
+        price: money(3_600_000),
+        // September and October asked 600.000 each, so November and December share the rest.
+        saving: { share: money(1_200_000), monthly: money(1_200_000) },
       })
     })
 

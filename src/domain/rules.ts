@@ -1,5 +1,5 @@
 import { z } from 'zod'
-import { monthOf } from './period.ts'
+import { isoDay, monthOf } from './period.ts'
 import type { Payment, RecordSet } from './records.ts'
 
 /**
@@ -11,18 +11,20 @@ import type { Payment, RecordSet } from './records.ts'
 export const isRealDate = (text: string) => z.iso.date().safeParse(text).success
 
 /**
- * Shows a stored date such as 2026-01-31 as "31 Jan", with the year when it is not this one. The one
- * way to write a date in text. A date picker keeps the phone's own form. One that is no real date, as
- * in a damaged record, is shown as it is, since such a record still has to be named.
+ * Shows a stored date such as 2026-01-31 as "31 Jan", with the year unless it is from last month to
+ * 10 months ahead: those twelve months each have another name, so none is taken for another year.
+ * The one way to write a date in text. A date picker keeps the phone's own form. One that is no real
+ * date, as in a damaged record, is shown as it is, since such a record still has to be named.
  */
-export function showDate(iso: string, today = String(new Date().getFullYear())): string {
+export function showDate(iso: string, today = isoDay(new Date())): string {
   if (!isRealDate(iso)) return iso
   const short = new Intl.DateTimeFormat('en-GB', {
     day: 'numeric',
     month: 'short',
     timeZone: 'UTC',
   }).format(new Date(`${iso}T00:00:00Z`))
-  return iso.slice(0, 4) === today.slice(0, 4) ? short : `${short} ${iso.slice(0, 4)}`
+  const ahead = monthOf(iso) - monthOf(today)
+  return ahead >= -1 && ahead <= 10 ? short : `${short} ${iso.slice(0, 4)}`
 }
 
 /** Only what has happened is recorded. */
@@ -50,7 +52,7 @@ export function ruleProblems(
   const earlier = new Map<string, Payment[]>()
   const payments = records.payments.filter(isLive).sort((a, b) => a.due.localeCompare(b.due))
   for (const payment of payments) {
-    const about = `${payment.note}, ${showDate(payment.date)}`
+    const about = `${payment.note}, ${showDate(payment.date, today)}`
     if (isFuture(payment.date, today)) problems.push(`${about}: in the future`)
     const bill = bills.get(payment.billId)
     if (!bill && !unreadable.has(payment.billId)) {
@@ -63,7 +65,7 @@ export function ruleProblems(
         other.due === payment.due ||
         (bill && other.due >= bill.firstDue && covers(other, monthOf(payment.due))),
     )
-    if (covered) problems.push(`${payment.note}, due ${showDate(payment.due)}: paid twice`)
+    if (covered) problems.push(`${payment.note}, due ${showDate(payment.due, today)}: paid twice`)
     earlier.set(payment.billId, [...before, payment])
   }
   return problems

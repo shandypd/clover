@@ -30,7 +30,7 @@ describe('ruleProblems', () => {
       recurring: [bill('r', { firstDue: '2026-12-01', everyMonths: 1 })],
       payments: [pay('next year', { date: '2027-01-01', due: '2026-12-01' })],
     })
-    expect(ruleProblems(all, today)).toEqual(['Internet, 1 Jan 2027: in the future'])
+    expect(ruleProblems(all, today)).toEqual(['Internet, 1 Jan: in the future'])
   })
 
   it('finds a due date paid on two devices', () => {
@@ -54,7 +54,7 @@ describe('ruleProblems', () => {
         }),
         today,
       )
-    expect(check('2026-01-10')).toEqual(['Internet, due 10 Feb: paid twice'])
+    expect(check('2026-01-10')).toEqual(['Internet, due 10 Feb 2026: paid twice'])
     // The next due date was moved after the year was paid, so that year covers nothing any more.
     expect(check('2026-02-10')).toEqual([])
   })
