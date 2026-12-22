@@ -21,12 +21,12 @@ it('going back: from Backup it returns to Bills, also after a reload, and then l
   await phone.reload()
   await phone.see('Export')
   await phone.back()
-  await phone.see('Set aside each month')
+  await phone.see('Set aside this month')
   // A sheet closes on back, and the page stays.
   await phone.tap('Rent')
   await phone.back()
   await phone.closed()
-  await phone.see('Set aside each month')
+  await phone.see('Set aside this month')
 })
 
 it('the end of a list: nothing covers it', async () => {

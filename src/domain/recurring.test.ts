@@ -5,6 +5,7 @@ import { monthAt, periodRange } from './period.ts'
 import type { Payment, Recurring } from './records.ts'
 import {
   amountFor,
+  biggestAsks,
   nextDue,
   perMonth,
   setAside,
@@ -465,6 +466,140 @@ describe('correcting the months of a payment', () => {
     expect(withMonths(payment, 1)).toBe(payment)
     const { amount } = payment
     expect(after(pays(410_000, false), 1).amount).toEqual(amount)
+  })
+})
+
+describe('a bill paid in the month after it was due', () => {
+  /** Paid on its last due date, so that saving for the next one starts in that month. */
+  const after = (lastDue: string, firstDue: string, amount: number, everyMonths: number) => {
+    const one = bill('late', { startDate: lastDue, firstDue, amount: money(amount), everyMonths })
+    const last = paid(one, lastDue, { date: lastDue })
+    const figures = (today: string, ...payments: Payment[]) => {
+      const { monthly, shouldHave } = setAside(records({ recurring: [one], payments }), today)
+      return [monthly.amount, shouldHave.amount]
+    }
+    return { one, last, figures }
+  }
+
+  it('asks for no more than before, and needs only what was paid less', () => {
+    const { one, last, figures } = after('2026-11-28', '2027-01-28', 600_000, 2)
+    // Missed: all of it, and 300.000 for each of January and February towards the next.
+    expect(figures('2027-02-02', last)).toEqual([300_000, 1_200_000])
+    const late = paid(one, '2027-01-28', { date: '2027-02-02' })
+    expect(figures('2027-02-02', last, late)).toEqual([300_000, 600_000])
+  })
+
+  it('keeps a yearly bill at a twelfth, also months later', () => {
+    const { one, last, figures } = after('2026-01-20', '2027-01-20', 1_200_000, 12)
+    const late = paid(one, '2027-01-20', { date: '2027-03-10' })
+    expect(figures('2027-03-10', last, late)).toEqual([100_000, 300_000])
+    expect(figures('2027-04-10', last, late)).toEqual([100_000, 400_000])
+  })
+
+  it('counts nothing for months before a payment made before the bill was added', () => {
+    // Added on 22 December, last paid on the 10th, for a year up to 15 June.
+    const one = bill('added', {
+      startDate: '2026-12-22',
+      firstDue: '2027-06-15',
+      amount: money(2_400_000),
+      everyMonths: 12,
+    })
+    const last = paid(one, '2026-06-15', { date: '2026-12-10' })
+    const all = records({ recurring: [one], payments: [last] })
+    // Six months are left, December to May.
+    const { monthly, shouldHave } = setAside(all, '2026-12-22')
+    expect([monthly.amount, shouldHave.amount]).toEqual([400_000, 400_000])
+  })
+
+  it('counts nothing for missed months that a payment for a whole year covers', () => {
+    const one = bill('netflix', {
+      startDate: '2026-09-20',
+      firstDue: '2026-10-20',
+      amount: money(100_000),
+      everyMonths: 1,
+    })
+    const year = { date: '2026-12-18', amount: money(1_000_000), setsPrice: true }
+    const all = records({ recurring: [one], payments: [paid(one, '2026-10-20', year, 12)] })
+    // Next due in October 2027, so saved for from December to September.
+    const { monthly, shouldHave } = setAside(all, '2026-12-18')
+    expect([monthly.amount, shouldHave.amount]).toEqual([100_000, 100_000])
+  })
+})
+
+describe('the bills that ask the most this month, on 18 December 2026', () => {
+  const monthly = (id: string, name: string, amount: number, firstDue = '2026-12-20') =>
+    bill(id, { name, firstDue, amount: money(amount), everyMonths: 1 })
+  /** A yearly bill, last paid for the year up to its next due. */
+  const yearly = (id: string, name: string, amount: number, lastDue: string) => {
+    const one = bill(id, {
+      name,
+      startDate: lastDue,
+      firstDue: lastDue,
+      amount: money(amount),
+    })
+    return { one, last: paid(one, lastDue, { date: lastDue }) }
+  }
+  const car = yearly('car', 'Car tax', 3_600_000, '2026-06-15')
+  const insurance = yearly('insurance', 'Insurance', 2_400_000, '2026-07-15')
+  const others = [
+    car.one,
+    insurance.one,
+    monthly('music', 'Music', 55_000),
+    monthly('cloud', 'Cloud', 45_000),
+  ]
+  const lastPaid = [car.last, insurance.last]
+  const card = (recurring: Recurring[], payments: Payment[]) => {
+    const { dues, monthly: total } = setAside(plan(recurring, payments), TODAY)
+    const { named, others: rest } = biggestAsks(dues)
+    return {
+      total: total.amount,
+      named: named.map((ask) => [ask.bill.name, ask.monthly.amount]),
+      others: rest && [rest.count, rest.monthly.amount],
+    }
+  }
+  const usual = {
+    total: 1_000_000,
+    named: [
+      ['Internet', 400_000],
+      ['Car tax', 300_000],
+      ['Insurance', 200_000],
+    ],
+    others: [2, 100_000],
+  }
+
+  it('names the three biggest and adds up the rest, however the records are stored', () => {
+    const bills = [internet, ...others]
+    expect(card(bills, lastPaid)).toEqual(usual)
+    expect(card([...bills].reverse(), [...lastPaid].reverse())).toEqual(usual)
+  })
+
+  it('counts a bill with missed dues once, for what this month asks', () => {
+    const behind = { ...internet, firstDue: '2026-10-20' }
+    expect(card([behind, ...others], lastPaid)).toEqual(usual)
+  })
+
+  it('leaves out a bill whose saving pauses, and names all four that are left', () => {
+    const ahead = paid(internet, '2026-12-20', { amount: money(1_200_000) }, 3)
+    expect(card([internet, ...others], [...lastPaid, ahead])).toEqual({
+      total: 600_000,
+      named: [
+        ['Car tax', 300_000],
+        ['Insurance', 200_000],
+        ['Music', 55_000],
+        ['Cloud', 45_000],
+      ],
+      others: null,
+    })
+  })
+
+  it('lists bills that ask the same by name, then by id', () => {
+    const same = [
+      monthly('b', 'Water', 100_000),
+      monthly('c', 'Gas', 100_000),
+      monthly('a', 'Water', 100_000),
+    ]
+    const { named } = biggestAsks(setAside(plan(same), TODAY).dues)
+    expect(named.map((ask) => ask.bill.id)).toEqual(['c', 'a', 'b'])
   })
 })
 

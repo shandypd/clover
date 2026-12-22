@@ -18,8 +18,15 @@
   --warn: light-dark(oklch(0.5 0.11 70), oklch(0.82 0.12 75));
   --warn-soft: light-dark(oklch(0.95 0.04 85), oklch(0.3 0.05 75));
   --danger: light-dark(oklch(0.52 0.18 25), oklch(0.76 0.14 25));
-  --hero-from: light-dark(oklch(0.52 0.12 158), oklch(0.4 0.08 158));
-  --hero-to: light-dark(oklch(0.43 0.1 185), oklch(0.3 0.06 190));
+  --hero-from: light-dark(oklch(0.45 0.108 158), oklch(0.4 0.08 158));
+  --hero-to: light-dark(oklch(0.38 0.09 185), oklch(0.3 0.06 190));
+  /* Quieter text on the hero card. */
+  --hero-soft: light-dark(oklch(0.88 0.04 165), oklch(0.82 0.035 165));
+  /* A bill's place in the set-aside, not the bill itself: the most, second, third, and the rest. */
+  --share-1: light-dark(oklch(0.87 0.155 90), oklch(0.85 0.14 88));
+  --share-2: light-dark(oklch(0.75 0.115 235), oklch(0.72 0.11 235));
+  --share-3: light-dark(oklch(0.87 0.07 310), oklch(0.83 0.075 310));
+  --share-rest: light-dark(oklch(0.745 0.03 165), oklch(0.69 0.03 165));
   /* The five sizes of text: labels, details, what is read or typed, titles, main figure. */
   --text-label: 0.75rem;
   --text-detail: 0.875rem;

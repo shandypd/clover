@@ -33,7 +33,7 @@ or finish. These come up most, so they win when a screen cannot serve everything
 - The most important figure is the largest. Others are clearly smaller, and few share a size.
 - Figures line up on the right with digits of equal width, and always show their thousands. Charts may
   shorten them, such as 1.2M. Anything to act on is exact.
-- Say what a figure means in words beside it: "Set aside each month", not a bare number.
+- Say what a figure means in words beside it: "Set aside this month", not a bare number.
 - Plenty of space, short lists, and the long ones folded behind "Show all".
 - Never alarming without cause. Being before payday is not "Overspent".
 
@@ -54,7 +54,9 @@ or finish. These come up most, so they win when a screen cannot serve everything
 
 - **Colour:** soft green page, white cards, one deep green card for the main figure. Green means the
   main action. Red means a problem or a deletion, such as a missed bill, never an ordinary payment.
-  Colour is never the only sign.
+  Colour is never the only sign. On the green card, white is for the main figure and the bill that takes
+  the most, and soft green for the rest. Gold marks the bill that takes the most, and nothing else.
+  Colours in a chart belong to the place, not to a bill, and always come with a name and a figure.
 - **Shape:** rounded cards and buttons, thin lines, hardly any shadow.
 - **Type:** the phone's own font. Five sizes: 12px for small labels, 14 for
   details, 16 for what is read or typed, 24 for titles, 32 for the one main figure. An amount gets

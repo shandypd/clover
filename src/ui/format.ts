@@ -12,6 +12,9 @@ export function dayBeforeThis(day: string): string {
 /** For a figure that gets smaller instead of breaking. The styles need how long it is. */
 export const fitted = (figure: string) => ({ '--length': figure.length }) as CSSProperties
 
+/** For a bar filled as far as a part of a whole. */
+export const partOf = (part: number, whole: number) => ({ '--part': part / whole }) as CSSProperties
+
 /** Such as "20 Dec", with the year when it is far off, or long past. */
 export const dueDay = showDate
 
@@ -28,3 +31,7 @@ export const periodShort = ({ year, month }: MonthPeriod, today: string) =>
   year === Number(today.slice(0, 4))
     ? (monthName(year, month).split(' ')[0] ?? '')
     : monthName(year, month)
+
+/** How often a bill comes, such as "Every 3 months". */
+export const oftenLabel = (months: number) =>
+  months === 1 ? 'Every month' : months === 12 ? 'Every year' : `Every ${months} months`

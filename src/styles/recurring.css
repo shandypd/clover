@@ -16,15 +16,40 @@
   border-top: 0;
 }
 
-/* A bill has no icon, so that its name, day and status have room. */
+/* A bill has no icon, so that its name, day and price have room. A price too wide to stand beside the
+   name, as in large text, goes below it. */
 .bills .row {
-  grid-template-columns: 1fr auto;
+  container-type: inline-size;
+  display: flex;
+  flex-wrap: wrap;
+  align-content: center;
+  align-items: start;
+  row-gap: 0.125rem;
 }
 
-/* "Due 20 Dec" never breaks in two. The name gives way instead. */
-.bills .list-detail {
+.bills .row > :first-child {
+  flex: 1 1 7rem;
+  min-width: 0;
+}
+
+/* It gets smaller when a line of its own is still too narrow. --length is its number of characters. */
+.bills .row > .amount {
+  margin-left: auto;
+  font-size: min(var(--text-body), calc(100cqi / (var(--length) * 0.66)));
+}
+
+.bills .list-name-head {
+  overflow-wrap: anywhere;
+}
+
+/* Never cut short, unlike a name. */
+.bills .row .list-detail {
   display: block;
-  white-space: nowrap;
+}
+
+/* Across the row, under the name and the price. */
+.bills .note {
+  flex-basis: 100%;
 }
 
 .facts {

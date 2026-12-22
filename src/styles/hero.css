@@ -14,7 +14,7 @@
 }
 
 .hero dt {
-  color: oklch(1 0 0 / 0.82);
+  color: var(--hero-soft);
   font-size: var(--text-detail);
 }
 
@@ -42,28 +42,105 @@
   font-size: var(--text-detail);
 }
 
-.hero .hero-stats {
+/* The whole figure as one bar, a part for each bill below it. */
+.split {
+  display: flex;
+  gap: 2px;
+  height: 0.5rem;
+  margin-top: 0.75rem;
+  overflow: hidden;
+  border-radius: 999px;
+}
+
+/* A very small part still shows. */
+.split span {
+  flex: var(--part) 1 0;
+  min-width: 0.375rem;
+  background: var(--share);
+}
+
+/* A colour belongs to the place, so gold is always the bill that takes the most. */
+.split,
+.shares {
+  > * {
+    --share: var(--share-rest);
+  }
+
+  > :nth-child(1) {
+    --share: var(--share-1);
+  }
+
+  > :nth-child(2) {
+    --share: var(--share-2);
+  }
+
+  > :nth-child(3) {
+    --share: var(--share-3);
+  }
+}
+
+/* The bills that make up the figure: compact, so that what is due next stays in sight. */
+.shares {
   display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
-  gap: 0.75rem;
-  margin-top: 1rem;
-  padding-top: 0.9rem;
-  border-top: 1px solid oklch(1 0 0 / 0.2);
+  grid-template-columns: auto minmax(0, 1fr) auto;
+  gap: 0.25rem 0.75rem;
+  margin-top: 0.625rem;
 }
 
-.hero-stats dt {
+.shares li {
+  display: grid;
+  grid-column: 1 / -1;
+  grid-template-columns: subgrid;
+  align-items: baseline;
+  color: var(--hero-soft);
   font-size: var(--text-detail);
+  font-variant-numeric: tabular-nums;
 }
 
-.hero-stats dd {
-  font-size: var(--text-body);
+.shares li::before {
+  content: '';
+  width: 0.625rem;
+  height: 0.625rem;
+  margin-right: -0.25rem;
+  border-radius: 999px;
+  background: var(--share);
+}
+
+/* One line each. A long name is cut, keeping any ending digits. */
+.shares .list-name {
+  flex-wrap: nowrap;
+}
+
+.shares .list-name-head {
+  display: block;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.shares .amount {
+  font-weight: inherit;
+}
+
+/* The bill that takes the most stands out from the rest. */
+.shares > :first-child {
+  color: oklch(1 0 0);
   font-weight: 600;
 }
 
-.hero-stats small {
-  display: block;
-  color: oklch(1 0 0 / 0.78);
-  font-size: var(--text-detail);
+.hero .hero-by {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  column-gap: 0.75rem;
+  margin-top: 0.9rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid oklch(1 0 0 / 0.2);
+}
+
+.hero-by dd {
+  margin-left: auto;
+  color: var(--hero-soft);
 }
 
 .hero :focus-visible {

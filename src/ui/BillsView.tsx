@@ -2,18 +2,19 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Repeat } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { db, readRecords } from '../data/db.ts'
-import { rowsOf, type Row } from '../domain/dueRows.ts'
-import { formatDigits, formatMoney } from '../domain/money.ts'
+import { rowsOf, type Row, type RowNote } from '../domain/dueRows.ts'
+import { formatDigits } from '../domain/money.ts'
+import { periodOf } from '../domain/period.ts'
 import type { Payment, Recurring } from '../domain/records.ts'
 import { setAside, type Due } from '../domain/recurring.ts'
-import { dueDay, endText } from './format.ts'
-import { Hero } from './Hero.tsx'
+import { dueDay, endText, fitted, oftenLabel, periodShort } from './format.ts'
 import { ListText } from './ListText.tsx'
 import { whenFound } from './motion.ts'
 import { PageTitle } from './PageHead.tsx'
 import { AddToList, Empty, Loading } from './PageStates.tsx'
 import { PayForm } from './PayForm.tsx'
 import { RecurringForm } from './RecurringForm.tsx'
+import { SetAsideCard } from './SetAsideCard.tsx'
 
 type Open =
   | { kind: 'edit'; bill: Recurring | null }
@@ -61,15 +62,7 @@ export function BillsView({ today }: { today: string }) {
         </Empty>
       ) : (
         <>
-          <Hero
-            main={{ label: 'Set aside each month', value: formatMoney(plan.monthly) }}
-            stats={[
-              {
-                label: `Should have by ${dueDay(plan.monthEnd, today)}`,
-                value: formatDigits(plan.shouldHave),
-              },
-            ]}
-          />
+          <SetAsideCard plan={plan} today={today} />
           {rows.length > 0 && (
             <section>
               <h2>Coming up</h2>
@@ -153,17 +146,17 @@ export function BillsView({ today }: { today: string }) {
 function DueRow(
   props: Row & { paid: boolean; today: string; onEdit: () => void; onPay: () => void },
 ) {
-  const { due, payable, paid, today } = props
-  const { bill, price } = due
-  const day = due.due === today ? 'today' : dueDay(due.due, today)
+  const { due, payable, note, paid, today } = props
+  const { bill, price, everyMonths } = due
   return (
     <li className="due" data-entry={bill.id}>
       <button type="button" className="row" onClick={props.onEdit}>
-        <ListText name={bill.name} detail={paid ? `Paid. Next due ${day}` : `Due ${day}`} />
-        <span className="amount">
+        <ListText name={bill.name} detail={dueText(due, paid, today)} />
+        <span className="amount" style={fitted(formatDigits(price))}>
           {formatDigits(price)}
-          {due.overdue && <small className="negative">Missed</small>}
+          <small>{oftenLabel(everyMonths).toLowerCase()}</small>
         </span>
+        {note && <small className="note">{noteText(note, today)}</small>}
       </button>
       {payable && (
         <button
@@ -177,4 +170,29 @@ function DueRow(
       )}
     </li>
   )
+}
+
+/** Keeps a day and its month together where a line breaks, as a very large price makes it do. */
+const unbroken = (day: string) => day.replace(' ', '\u00a0')
+
+function dueText(due: Due, paid: boolean, today: string) {
+  const day = unbroken(due.due === today ? 'today' : dueDay(due.due, today))
+  if (due.overdue) {
+    return (
+      <span className="negative">
+        {paid ? `Paid. Next missed, due ${day}` : `Missed, due ${day}`}
+      </span>
+    )
+  }
+  if (paid) return `Paid. Next due ${day}`
+  return `Due ${day}`
+}
+
+function noteText(note: RowNote, today: string) {
+  if (note.kind === 'nothing') return 'Nothing to set aside this month'
+  if (note.kind === 'later') {
+    return `Set aside from ${periodShort(periodOf(note.from), today)}`
+  }
+  const ask = `Set\u00a0aside\u00a0${formatDigits(note.ask)}`
+  return note.usual ? `${ask}, usually\u00a0${formatDigits(note.usual)}` : ask
 }

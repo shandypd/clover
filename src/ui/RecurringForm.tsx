@@ -14,17 +14,11 @@ import { newPriceFrom, nextDue, termsAt, withNext, type Due } from '../domain/re
 import { AmountInput, DateField, Errors, Field, Switch } from './fields.tsx'
 import { DialogActions, Modal } from './Modal.tsx'
 import { FormError, amountText, readAmount, text } from './formInput.ts'
-import { dueDay, periodShort } from './format.ts'
+import { dueDay, fitted, oftenLabel, periodShort } from './format.ts'
 import { ListText } from './ListText.tsx'
 import { useSaving } from './useSaving.ts'
 
-const OFTEN: readonly (readonly [number, string])[] = [
-  [1, 'Every month'],
-  [2, 'Every 2 months'],
-  [3, 'Every 3 months'],
-  [6, 'Every 6 months'],
-  [12, 'Every year'],
-]
+const OFTEN: readonly number[] = [1, 2, 3, 6, 12]
 const OTHER = 'other'
 
 /** Payments in sight before Show all. */
@@ -50,7 +44,7 @@ export function RecurringForm(props: {
   const { errors, busy, attempt } = useSaving(onClose)
   const due = bill && nextDue(bill, props.payments)
   const terms = bill && due ? termsAt(bill, props.payments, due) : null
-  const listed = terms === null || OFTEN.some(([months]) => months === terms.everyMonths)
+  const listed = terms === null || OFTEN.includes(terms.everyMonths)
 
   const [amount, setAmount] = useState(amountText(terms?.amount))
   const [often, setOften] = useState(listed ? String(terms?.everyMonths ?? 1) : OTHER)
@@ -170,9 +164,9 @@ export function RecurringForm(props: {
         )}
         <Field label="How often">
           <select value={often} onChange={(event) => setOften(event.target.value)}>
-            {OFTEN.map(([months, label]) => (
+            {OFTEN.map((months) => (
               <option key={months} value={months}>
-                {label}
+                {oftenLabel(months)}
               </option>
             ))}
             <option value={OTHER}>Other</option>
@@ -252,7 +246,9 @@ export function RecurringForm(props: {
                           : `Due ${dueDay(payment.due, today)}`
                       }
                     />
-                    <span className="amount">{formatDigits(payment.amount)}</span>
+                    <span className="amount" style={fitted(formatDigits(payment.amount))}>
+                      {formatDigits(payment.amount)}
+                    </span>
                   </button>
                 </li>
               ))}
@@ -276,8 +272,8 @@ export function RecurringForm(props: {
 }
 
 /**
- * What the list leaves out of the bill's row: what it adds to each month, or the month saving starts
- * in, and what it should have by the end of this one, missed and due ones in full.
+ * What this bill adds to this month, or the month saving starts in, and what it should have by the end
+ * of this one, missed and due ones in full.
  */
 function savingFacts(dues: readonly Due[], today: string): (readonly [string, string])[] {
   const facts: (readonly [string, string])[] = []
@@ -286,7 +282,7 @@ function savingFacts(dues: readonly Due[], today: string): (readonly [string, st
   // The last one listed is the one saved for ahead.
   const ahead = dues.at(-1)?.saving
   if (monthly > 0) {
-    facts.push(['Set aside each month', formatDigits(money(monthly))])
+    facts.push(['Set aside this month', formatDigits(money(monthly))])
   } else if (ahead && ahead.from > today) {
     const when = periodShort(periodOf(ahead.from), today)
     facts.push([`Set aside from ${when}`, formatDigits(ahead.share)])

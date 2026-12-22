@@ -53,7 +53,7 @@ const openDev = () => open(devApp.url, '2026-12-19T10:00:00+07:00')
 async function loadTypical(phone: Phone) {
   await phone.tap('Backup')
   await phone.tap('Typical')
-  await phone.see('Set aside each month')
+  await phone.see('Set aside this month')
 }
 
 async function seeFilledPages(phone: Phone) {
@@ -133,7 +133,7 @@ describe('erase everything', () => {
       await phone.see('Your data could not be opened')
       phone.errors.length = 0
       await phone.tap(button)
-      await phone.see(button === 'Typical' ? 'Set aside each month' : FIRST_START)
+      await phone.see(button === 'Typical' ? 'Set aside this month' : FIRST_START)
     },
   )
 })

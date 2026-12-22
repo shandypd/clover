@@ -209,8 +209,9 @@ export function withMonths(link: Link, months: number): Link {
 
 /**
  * How a bill saves for one due date: from the month it was last paid, or added, up to the month before
- * it is due. While an earlier due date is unpaid, from that one's month, as if it were paid on time.
- * Never earlier than as many months before as it comes every, so that paying ahead pauses saving.
+ * it is due. While an earlier due date is unpaid, or was paid late, from that one's month, as if it were
+ * paid on time. Never earlier than as many months before as it comes every, so that paying ahead pauses
+ * saving.
  */
 export interface Saving {
   /** The first day of the first month to save in. */
@@ -230,6 +231,8 @@ export interface Due {
   readonly bill: Recurring
   readonly due: string
   readonly price: Money
+  /** How often it comes, as of this due date. */
+  readonly everyMonths: number
   /** Before today and not paid. */
   readonly overdue: boolean
   readonly saving: Saving
@@ -273,7 +276,7 @@ function asksOf(
   return asks
 }
 
-/** `start` is the month saving may start in: that of the last payment, or of the due before. */
+/** `start` is the month saving may start in, from `savesFrom`, or that of the due before. */
 function savingFor(
   bill: Recurring,
   payments: readonly Payment[],
@@ -304,6 +307,20 @@ function savingFor(
   }
 }
 
+/**
+ * The month saving for the next due date may start in: that of the last payment. When it was made
+ * late, the month it was due, since saving for the next one began then, and paying never changes the
+ * figures. Two late payments count from their own month, as nothing was asked for the next one yet:
+ * one from before the bill's first due date, as when adding a bill, and one for several periods.
+ */
+function savesFrom(bill: Recurring, payments: readonly Payment[]): number {
+  const last = lastPayment(bill, payments)
+  if (!last) return monthOf(bill.startDate)
+  const wasSaving =
+    last.due >= bill.firstDue && last.months <= termsAt(bill, payments, last.due).everyMonths
+  return wasSaving ? Math.min(monthOf(last.date), monthOf(last.due)) : monthOf(last.date)
+}
+
 /** What to set aside this month, and each unpaid due date up to the first one after this month. */
 export function setAside(records: RecordSet, today: string): SetAside {
   const { last } = periodRange(periodOf(today))
@@ -312,11 +329,11 @@ export function setAside(records: RecordSet, today: string): SetAside {
     if (bill.deletedAt !== null) continue
     const payments = paymentsOf(bill, records.payments)
     let due = unpaidFrom(bill, payments, bill.firstDue)
-    let start = monthOf(lastPayment(bill, payments)?.date ?? bill.startDate)
+    let start = savesFrom(bill, payments)
     while (bill.endDate === null || due <= bill.endDate) {
       const saving = savingFor(bill, payments, due, start, today)
-      const price = termsAt(bill, payments, due).amount
-      dues.push({ bill, due, price, overdue: due < today, saving })
+      const { amount: price, everyMonths } = termsAt(bill, payments, due)
+      dues.push({ bill, due, price, everyMonths, overdue: due < today, saving })
       if (due > last) break
       // The next one saves as if this one were paid on time, so that paying it changes nothing.
       start = monthOf(due)
@@ -335,5 +352,44 @@ export function setAside(records: RecordSet, today: string): SetAside {
     monthly: money(sumOf(dues, ({ saving }) => saving.monthly.amount)),
     shouldHave: money(sumOf(dues, ({ saving }) => saving.shouldHave.amount)),
     monthEnd: last,
+  }
+}
+
+/** What one bill adds to this month's set-aside. */
+export interface Asking {
+  readonly bill: Recurring
+  readonly monthly: Money
+}
+
+export interface Biggest {
+  /** The bills that ask the most, biggest first. */
+  readonly named: readonly Asking[]
+  /** The rest taken together, when there is more than one of them. */
+  readonly others: { readonly count: number; readonly monthly: Money } | null
+}
+
+const NAMED = 3
+
+/**
+ * The bills that take the most of this month's set-aside, from what each asks this month, so that
+ * they add up to it. A bill that asks nothing is left out.
+ */
+export function biggestAsks(dues: readonly Due[]): Biggest {
+  // A bill comes once: only its due date after this month is still saved for.
+  const all = dues
+    .filter(({ saving }) => saving.monthly.amount > 0)
+    .map(({ bill, saving }): Asking => ({ bill, monthly: saving.monthly }))
+    .sort(
+      (a, b) =>
+        b.monthly.amount - a.monthly.amount ||
+        a.bill.name.localeCompare(b.bill.name) ||
+        a.bill.id.localeCompare(b.bill.id),
+    )
+  // "1 other" would take the room its name needs, so that one is named too.
+  if (all.length <= NAMED + 1) return { named: all, others: null }
+  const rest = all.slice(NAMED)
+  return {
+    named: all.slice(0, NAMED),
+    others: { count: rest.length, monthly: money(sumOf(rest, ({ monthly }) => monthly.amount)) },
   }
 }

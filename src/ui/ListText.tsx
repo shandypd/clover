@@ -1,3 +1,5 @@
+import type { ReactNode } from 'react'
+
 /** The last digits of an account number, which a name ends with, such as "Example Bank ··7890". */
 const ENDING = /^(.*?)\s*(··\S+)$/
 
@@ -5,7 +7,7 @@ const ENDING = /^(.*?)\s*(··\S+)$/
  * A name and its detail in a list row. Each stops after two lines. The last digits of an account
  * stay in sight, since they tell two accounts of one bank apart.
  */
-export function ListText(props: { name: string; detail?: string | undefined }) {
+export function ListText(props: { name: string; detail?: ReactNode }) {
   const ending = ENDING.exec(props.name)
   return (
     <span>
