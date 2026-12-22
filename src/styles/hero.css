@@ -9,6 +9,11 @@
   box-shadow: var(--lift);
 }
 
+/* Below the Missed card. */
+section + .hero {
+  margin-top: 1rem;
+}
+
 .hero dl {
   margin: 0;
 }
@@ -30,6 +35,24 @@
   font-weight: 700;
   letter-spacing: -0.02em;
   line-height: 1.2;
+}
+
+/* Close under the figure it goes with, and apart from the bar, which splits only that figure. */
+.hero .hero-target {
+  display: flex;
+  flex-wrap: wrap;
+  column-gap: 0.375rem;
+  margin-top: 0.125rem;
+}
+
+.hero-target dd {
+  color: var(--hero-soft);
+  font-size: var(--text-detail);
+  font-weight: 600;
+}
+
+.hero-target + .split {
+  margin-top: 1.125rem;
 }
 
 .hero .pill {
@@ -125,22 +148,6 @@
 .shares > :first-child {
   color: oklch(1 0 0);
   font-weight: 600;
-}
-
-.hero .hero-by {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: space-between;
-  align-items: baseline;
-  column-gap: 0.75rem;
-  margin-top: 0.9rem;
-  padding-top: 0.75rem;
-  border-top: 1px solid oklch(1 0 0 / 0.2);
-}
-
-.hero-by dd {
-  margin-left: auto;
-  color: var(--hero-soft);
 }
 
 .hero :focus-visible {

@@ -26,6 +26,8 @@ or finish. These come up most, so they win when a screen cannot serve everything
 - Fields and main buttons are 48px high, and anything else to tap at least 44px.
 - What was just saved is in sight, without scrolling.
 - Nothing competes for attention: no banners, badges, tips or pop-ups, unless data is at risk.
+- Rank everything on a screen: first, second and the rest. Only one thing is first. Seen blurred or very
+  small, the screen must still show that order.
 - When adding something, look for something to remove.
 
 ## Easy on the eye
@@ -53,10 +55,10 @@ or finish. These come up most, so they win when a screen cannot serve everything
 ## Look
 
 - **Colour:** soft green page, white cards, one deep green card for the main figure. Green means the
-  main action. Red means a problem or a deletion, such as a missed bill, never an ordinary payment.
-  Colour is never the only sign. On the green card, white is for the main figure and the bill that takes
-  the most, and soft green for the rest. Gold marks the bill that takes the most, and nothing else.
-  Colours in a chart belong to the place, not to a bill, and always come with a name and a figure.
+  main action. Red means a problem or a deletion, never an ordinary payment. Each colour has one job, and
+  one without a job goes. Colour is never the only sign: in a chart it comes with a name and a figure.
+- **Contrast:** measure it, in light and dark. Text has at least 4.5:1 against what is behind it, and bars
+  and icons 3:1. Colours to tell apart also differ in lightness, for someone colour-blind.
 - **Shape:** rounded cards and buttons, thin lines, hardly any shadow.
 - **Type:** the phone's own font. Five sizes: 12px for small labels, 14 for
   details, 16 for what is read or typed, 24 for titles, 32 for the one main figure. An amount gets
@@ -77,6 +79,9 @@ Plain, short and kind. Use the words a person would say to a friend.
 
 - **Encourage, with facts.** "Car tax paid, next one in June 2027" is good news in itself. No points, streaks or
   exclamation marks, and no praise for something that did not happen.
+- **One thing, one name.** A figure has the same name everywhere, and two that stand together say how they
+  differ: "Set aside this month" and "Target, this month included". The same time is said the same way,
+  never once as "this month" and once as a date.
 - **Never guilt.** A missed bill says what is due and when, not that it was wrong.
 
 ## Before calling a design done

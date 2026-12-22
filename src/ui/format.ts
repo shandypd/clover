@@ -18,6 +18,22 @@ export const partOf = (part: number, whole: number) => ({ '--part': part / whole
 /** Such as "20 Dec", with the year when it is far off, or long past. */
 export const dueDay = showDate
 
+/** Keeps a day and its month together where a line breaks, as a very large price makes it do. */
+export const unbroken = (day: string) => day.replace(' ', '\u00a0')
+
+/** A day that something missed was due. All are past, so the year shows only from 11 months ago. */
+export const missedDay = (day: string, today: string) => unbroken(showDate(day, today, 10))
+
+/** How many payments of a bill were missed, and since when. */
+export const missedText = (count: number, oldest: string, today: string) =>
+  count > 1
+    ? `${count} payments, since ${missedDay(oldest, today)}`
+    : `Due ${missedDay(oldest, today)}`
+
+/** The two figures of a month, in the same words wherever they show. */
+export const THIS_MONTH = 'Set aside this month'
+export const TARGET = 'Target, this month included'
+
 /** When a bill ends, or ended. Nothing is due after that day. */
 export const endText = (endDate: string, today: string) =>
   endDate < today

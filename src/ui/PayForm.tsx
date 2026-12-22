@@ -1,35 +1,42 @@
 import { useState, type FormEvent } from 'react'
 import { db } from '../data/db.ts'
 import { deletePayment, savePayment } from '../data/repository.ts'
+import {
+  countsCovered,
+  countsToCorrect,
+  monthChoices,
+  monthsPaidBy,
+  type ToPay,
+} from '../domain/missed.ts'
 import { formatDigits, formatMoney, money, parseRupiah } from '../domain/money.ts'
 import type { Payment, RecordSet } from '../domain/records.ts'
-import { amountFor, costOf, perMonth, termsAt, withMonths, type Due } from '../domain/recurring.ts'
+import { amountFor, perMonth, termsAt, usualCost, withMonths } from '../domain/recurring.ts'
 import { AmountInput, DateField, Errors, Field } from './fields.tsx'
 import { FormError, readAmount, text } from './formInput.ts'
-import { dueDay } from './format.ts'
+import { dueDay, missedDay, missedText } from './format.ts'
 import { DialogActions, Modal } from './Modal.tsx'
 import { CoversField } from './recurringFields.tsx'
 import { useSaving } from './useSaving.ts'
 
 /**
- * Records one payment of a bill, for one period or more at once, or corrects one already saved. The
- * bill shows as unpaid again for what a deleted payment covered.
+ * Records one payment of a bill, for one period or more at once, or corrects one already saved. A new
+ * one starts at all that was missed, or at as much of it as the amount typed comes to. The bill shows
+ * as unpaid again for what a deleted payment covered.
  */
 export function PayForm(props: {
-  /** The due date to pay, or a payment to correct. */
-  paying: Due | Payment
+  /** What to pay, or a payment to correct. */
+  paying: ToPay | Payment
   records: RecordSet
   today: string
-  /** Called with the bill's id once a new payment is saved, just before the dialog closes. */
-  onPaid?: (billId: string) => void
+  /** Called with the id of a new payment once it is saved, just before the dialog closes. */
+  onPaid?: (id: string) => void
   onClose: () => void
 }) {
   const { paying, records, today, onClose } = props
-  const saved = 'billId' in paying ? paying : null
-  const bill = saved
-    ? records.recurring.find(({ id }) => id === saved.billId)
-    : (paying as Due).bill
-  const due = saved ? saved.due : (paying as Due).due
+  const [saved, fresh] = 'billId' in paying ? [paying, null] : [null, paying]
+  const bill = fresh ? fresh.bill : records.recurring.find(({ id }) => id === saved.billId)
+  const { due } = paying
+  const catchUp = fresh?.catchUp ?? []
   const name = bill?.name ?? saved?.note ?? ''
   // The price before this payment, which it may change.
   const others = records.payments.filter(({ id }) => id !== saved?.id)
@@ -38,19 +45,42 @@ export function PayForm(props: {
     : { amount: saved?.amount ?? money(0), everyMonths: saved?.months ?? 1 }
   const { errors, busy, attempt } = useSaving(onClose)
 
-  const [months, setMonths] = useState(saved?.months ?? terms.everyMonths)
+  const [picked, setPicked] = useState<number | null>(null)
   const [typed, setTyped] = useState<string | null>(null)
   const [chosen, setChosen] = useState<boolean | null>(null)
   const [day, setDay] = useState(saved?.date ?? today)
 
+  const typedAmount = typed === null ? null : parseRupiah(typed)
+  const months = picked ?? (fresh ? monthsPaidBy(fresh, others, typedAmount) : saved.months)
   // What the same months cost one period at a time, or what was paid for the months it had.
-  const usual = saved ? amountFor(saved, months, records) : costOf(terms, months)
-  const amount = typed === null ? usual : parseRupiah(typed)
-  const longer = months > terms.everyMonths
-  const different = amount !== null && amount.amount !== terms.amount.amount
-  // A higher price is likely here to stay. Paying for longer is a choice to make each time.
-  const keep = chosen ?? (!longer && different && amount.amount > terms.amount.amount)
-  const cheaper = longer && amount ? costOf(terms, months).amount - amount.amount : 0
+  const usual = saved ? amountFor(saved, months, records) : usualCost(fresh, others, months)
+  const amount = typed === null ? usual : typedAmount
+  const several = months > terms.everyMonths
+  // With missed payments among them, the months together are no price for the next ones.
+  const longer = several && catchUp.length === 0
+  const newPrice = !several && amount !== null && amount.amount !== terms.amount.amount
+  const asksToKeep = longer || newPrice
+  // A higher price is likely here to stay, but on a missed bill it may be a late fee. Paying for
+  // longer is a choice to make each time.
+  const dearer = newPrice && amount.amount > terms.amount.amount
+  const keep = asksToKeep && (chosen ?? (dearer && catchUp.length === 0))
+  const cheaper = several && amount ? usual.amount - amount.amount : 0
+  const caughtUp = catchUp.filter((count) => count <= months)
+  const missed = caughtUp.length
+  // Those that a saved payment covers, to say what deleting it does, and those it could.
+  const covered = saved && bill ? countsCovered(bill, records.payments, saved) : []
+  const counts =
+    saved && bill
+      ? countsToCorrect(bill, records.payments, saved, today)
+      : [saved?.months ?? months]
+  // Several that all count as paid, also for less than what they cost: those missed, or, once another
+  // amount is typed, all that a saved payment is for. One that sets the price is not short of it.
+  const corrected = saved && bill && !saved.setsPrice && typed !== null ? bill : null
+  const together = corrected ? countsCovered(corrected, others, { due, months }) : caughtUp
+  const short =
+    bill && amount && together.length > 1
+      ? usualCost({ bill, due }, others, together.at(-1) ?? 0).amount - amount.amount
+      : 0
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -65,15 +95,14 @@ export function PayForm(props: {
         const link = withMonths({ due, setsPrice, months: saved.months, everyMonths }, months)
         await savePayment(db, saved.id, { ...fields, billId, ...link }, saved.updatedAt)
       } else {
-        const setsPrice = keep && (longer || different)
-        await savePayment(db, null, { ...fields, due, months, setsPrice })
-        props.onPaid?.(fields.billId)
+        props.onPaid?.(await savePayment(db, null, { ...fields, due, months, setsPrice: keep }))
       }
     })
   }
 
   const remove = (id: string) => () => {
-    if (window.confirm(`Delete this payment? ${name} shows as unpaid for ${dueDay(due, today)}.`)) {
+    const unpaid = `${covered.length > 1 ? 'from' : 'for'} ${due < today ? missedDay(due, today) : dueDay(due, today)}`
+    if (window.confirm(`Delete this payment? ${name} shows as unpaid ${unpaid}.`)) {
       void attempt(() => deletePayment(db, id))
     }
   }
@@ -81,7 +110,9 @@ export function PayForm(props: {
   return (
     <Modal labelledBy="pay-title" onClose={onClose}>
       <h2 id="pay-title">{saved ? `Payment of ${name}` : `Pay ${name}`}</h2>
-      <p className="quiet">Due {dueDay(due, today)}</p>
+      <p className="quiet">
+        {missed > 0 ? missedText(missed, due, today) : `Due ${dueDay(due, today)}`}
+      </p>
       <form onSubmit={submit} autoComplete="off" aria-labelledby="pay-title">
         <Field label="Amount">
           <AmountInput
@@ -94,16 +125,22 @@ export function PayForm(props: {
         <DateField label="Date" name="date" required happened value={day} onChange={setDay} />
         <CoversField
           // A payment saved may cover fewer months than the bill comes every since.
-          everyMonths={saved ? 1 : terms.everyMonths}
-          defaultValue={months}
-          onChange={(count) => {
-            setMonths(count)
-          }}
+          choices={saved ? monthChoices(1, counts, 1) : monthChoices(terms.everyMonths, catchUp)}
+          value={months}
+          onChange={setPicked}
         />
-        {cheaper > 0 && !saved && (
-          <p className="success">{formatMoney(money(cheaper))} less than paying as usual</p>
+        {short > 0 ? (
+          <small>
+            {together.length === 2 ? 'Both' : `All ${together.length}`} count as paid, for{' '}
+            {formatDigits(money(short))} less than {corrected ? 'usual' : 'owed'}.
+          </small>
+        ) : (
+          cheaper > 0 &&
+          !saved && (
+            <p className="success">{formatMoney(money(cheaper))} less than paying as usual</p>
+          )
         )}
-        {!saved && (longer || different) && amount && (
+        {!saved && asksToKeep && amount && (
           <label className="check">
             <input
               type="checkbox"

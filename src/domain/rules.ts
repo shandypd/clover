@@ -13,10 +13,11 @@ export const isRealDate = (text: string) => z.iso.date().safeParse(text).success
 /**
  * Shows a stored date such as 2026-01-31 as "31 Jan", with the year unless it is from last month to
  * 10 months ahead: those twelve months each have another name, so none is taken for another year.
+ * Where only past days show, `monthsBack` leaves the year out for longer.
  * The one way to write a date in text. A date picker keeps the phone's own form. One that is no real
  * date, as in a damaged record, is shown as it is, since such a record still has to be named.
  */
-export function showDate(iso: string, today = isoDay(new Date())): string {
+export function showDate(iso: string, today = isoDay(new Date()), monthsBack = 1): string {
   if (!isRealDate(iso)) return iso
   const short = new Intl.DateTimeFormat('en-GB', {
     day: 'numeric',
@@ -24,7 +25,7 @@ export function showDate(iso: string, today = isoDay(new Date())): string {
     timeZone: 'UTC',
   }).format(new Date(`${iso}T00:00:00Z`))
   const ahead = monthOf(iso) - monthOf(today)
-  return ahead >= -1 && ahead <= 10 ? short : `${short} ${iso.slice(0, 4)}`
+  return ahead >= -monthsBack && ahead <= 10 ? short : `${short} ${iso.slice(0, 4)}`
 }
 
 /** Only what has happened is recorded. */

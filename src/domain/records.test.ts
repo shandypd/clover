@@ -3,10 +3,17 @@ import { bill, payment } from '../testData.ts'
 import { MAX_ENTRY, money } from './money.ts'
 
 describe('a bill', () => {
-  it('refuses prices out of the order of their dates', () => {
-    const change = (from: string) => ({ from, amount: money(1), everyMonths: 1, setAt: 1 })
-    expect(() => bill('b', { changes: [change('2027-02-01'), change('2027-01-01')] })).toThrow(
-      'Prices must be in order of their dates',
+  it('refuses prices out of the order they were set in', () => {
+    const change = (setAt: number) => ({
+      from: '2027-01-01',
+      amount: money(1),
+      everyMonths: 1,
+      setAt,
+    })
+    // Two for the same due dates are fine: the earlier one is what the months before asked for.
+    expect(bill('b', { changes: [change(1), change(2)] }).changes).toHaveLength(2)
+    expect(() => bill('b', { changes: [change(2), change(1)] })).toThrow(
+      'Prices must be in the order they were set',
     )
   })
 })

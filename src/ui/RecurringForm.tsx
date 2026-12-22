@@ -7,14 +7,14 @@ import {
   type RecurringDraft,
 } from '../data/repository.ts'
 import { formatDigits, money, parseRupiah } from '../domain/money.ts'
-import { monthAt, monthOf, periodOf, periodRange } from '../domain/period.ts'
+import { periodOf } from '../domain/period.ts'
 import { newestFirst } from '../domain/order.ts'
 import type { Payment, Recurring } from '../domain/records.ts'
-import { newPriceFrom, nextDue, termsAt, withNext, type Due } from '../domain/recurring.ts'
+import { countsFrom, nextDue, termsAt, withNext, type Due } from '../domain/recurring.ts'
 import { AmountInput, DateField, Errors, Field, Switch } from './fields.tsx'
 import { DialogActions, Modal } from './Modal.tsx'
 import { FormError, amountText, readAmount, text } from './formInput.ts'
-import { dueDay, fitted, oftenLabel, periodShort } from './format.ts'
+import { dueDay, fitted, oftenLabel, periodShort, TARGET, THIS_MONTH } from './format.ts'
 import { ListText } from './ListText.tsx'
 import { useSaving } from './useSaving.ts'
 
@@ -32,8 +32,8 @@ export function RecurringForm(props: {
   /** What is unpaid of it, to show what should be saved. */
   dues: readonly Due[]
   today: string
-  /** Pays the oldest unpaid one, also before it is due. */
-  onPay: (due: Due) => void
+  /** Pays what was missed, or the next one before it is due. */
+  onPay: () => void
   /** Opens a payment of it, to correct or delete. */
   onPayment: (payment: Payment) => void
   /** Called with the id of what was saved, just before the dialog closes. */
@@ -59,9 +59,7 @@ export function RecurringForm(props: {
     terms !== null &&
     ((typed !== null && typed.amount !== terms.amount.amount) ||
       (everyMonths > 0 && everyMonths !== terms.everyMonths))
-  // A monthly bill counts nothing before the month it is due in.
-  const priceFrom =
-    bill && day && everyMonths !== 1 ? newPriceFrom(bill, props.payments, day, today) : day
+  const priceFrom = day && everyMonths > 0 ? countsFrom(day, Math.floor(everyMonths), today) : null
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -112,7 +110,6 @@ export function RecurringForm(props: {
       void attempt(() => deleteRecurring(db, id))
     }
   }
-  const next = props.dues[0]
   const facts = savingFacts(props.dues, today)
   const paid = bill
     ? props.payments
@@ -197,7 +194,7 @@ export function RecurringForm(props: {
             <small>
               {how === 'fix'
                 ? 'Earlier months change too.'
-                : priceFrom && `Counts from ${periodShort(monthAt(monthOf(priceFrom)), today)} on.`}
+                : priceFrom && `Counts from ${periodShort(priceFrom, today)} on.`}
             </small>
           </div>
         )}
@@ -209,14 +206,14 @@ export function RecurringForm(props: {
             value={bill.endDate ?? ''}
           />
         )}
-        {next && (
+        {props.dues.length > 0 && (
           <button
             type="button"
             className="tonal"
             onClick={() => {
               // The form closes for the payment, with what was changed in it.
               if (!edited || window.confirm('Pay without saving your changes? They are lost.')) {
-                props.onPay(next)
+                props.onPay()
               }
             }}
           >
@@ -282,14 +279,13 @@ function savingFacts(dues: readonly Due[], today: string): (readonly [string, st
   // The last one listed is the one saved for ahead.
   const ahead = dues.at(-1)?.saving
   if (monthly > 0) {
-    facts.push(['Set aside this month', formatDigits(money(monthly))])
+    facts.push([THIS_MONTH, formatDigits(money(monthly))])
   } else if (ahead && ahead.from > today) {
     const when = periodShort(periodOf(ahead.from), today)
     facts.push([`Set aside from ${when}`, formatDigits(ahead.share)])
   }
   if (shouldHave > 0 && shouldHave !== monthly) {
-    const monthEnd = periodRange(periodOf(today)).last
-    facts.push([`Should have by ${dueDay(monthEnd, today)}`, formatDigits(money(shouldHave))])
+    facts.push([TARGET, formatDigits(money(shouldHave))])
   }
   return facts
 }

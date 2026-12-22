@@ -96,7 +96,7 @@ li + li > .row {
   text-align: right;
 }
 
-/* Only for a problem, such as a missed payment. */
+/* Only for a problem, such as the word Missed. */
 .negative {
   color: var(--danger);
 }

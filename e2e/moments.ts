@@ -65,10 +65,17 @@ export async function payBill(phone: Phone, name: string, amount?: string) {
   await phone.closed()
 }
 
-/** A phone with Internet, 300.000 a month, just paid with what was typed, and its payment open. */
-export async function internetPaid(phone: Phone, amount: string) {
+/**
+ * A phone with Internet, 300.000 a month, just paid a day late with what was typed, and its payment
+ * open. The amount is the price of the next ones too only when asked for.
+ */
+export async function internetPaid(phone: Phone, amount: string, nextToo = false) {
   await addBill(phone, 'Internet', '300000', '2026-12-18')
-  await payBill(phone, 'Internet', amount)
+  await phone.tap('Pay Internet')
+  await phone.fill('Amount', amount)
+  if (nextToo) await phone.tapField('Use this amount next time')
+  await phone.tap('Save')
+  await phone.closed()
   await phone.tap('Internet')
   await phone.tap('19 Dec Due 18 Dec')
   // Taps are ignored for a moment after the bill's sheet closes, as they may be a second one.

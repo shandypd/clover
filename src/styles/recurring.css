@@ -52,6 +52,27 @@
   flex-basis: 100%;
 }
 
+/* The heading of the Missed card, with all that is owed. */
+.missed-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: baseline;
+  column-gap: 0.75rem;
+}
+
+.missed-head small {
+  font-variant-numeric: tabular-nums;
+}
+
+/* Show all, at the foot of a list. Without a fill, so that only Pay looks like Pay, and with its words
+   in line with the names above. */
+.bills + .chip {
+  margin: 0 0 0.25rem -0.75rem;
+  background: none;
+  color: var(--accent);
+}
+
 .facts {
   display: grid;
   gap: 0.5rem;

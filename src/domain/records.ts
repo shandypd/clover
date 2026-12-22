@@ -55,18 +55,26 @@ export const recurringSchema = z
     /** The price before any change. */
     ...termsFields,
     /**
-     * Later prices, oldest first, each from a day on, so that earlier months keep theirs.
-     * Those set by a payment are kept with that payment instead. Of two, the one set last counts.
+     * Later prices, in the order they were set, each for the due dates from a day on. Of two for the
+     * same due date the last counts, and the other is kept for the months that saved for it.
+     * Those set by a payment are kept with that payment instead.
      */
     changes: z.array(
-      z.strictObject({ from: day('The new price'), ...termsFields, setAt: z.number() }),
+      z.strictObject({
+        from: day('The new price'),
+        /** A day in the month it was made known. Left out when that is the month of `from`. */
+        knownFrom: day('The new price').optional(),
+        ...termsFields,
+        setAt: z.number(),
+      }),
     ),
     /** Nothing is due after this day. Null while it goes on. */
     endDate: day('Ends on').nullable(),
   })
   .refine(
-    ({ changes }) => changes.every(({ from }, index) => from > (changes[index - 1]?.from ?? '')),
-    { path: ['changes'], message: 'Prices must be in order of their dates' },
+    ({ changes }) =>
+      changes.every(({ setAt }, index) => setAt > (changes[index - 1]?.setAt ?? -Infinity)),
+    { path: ['changes'], message: 'Prices must be in the order they were set' },
   )
 
 export type Recurring = z.infer<typeof recurringSchema>

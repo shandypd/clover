@@ -1,18 +1,24 @@
 import { formatDigits, formatMoney } from '../domain/money.ts'
 import { biggestAsks, type SetAside } from '../domain/recurring.ts'
-import { dueDay, partOf } from './format.ts'
+import { partOf, TARGET, THIS_MONTH } from './format.ts'
 import { Hero } from './Hero.tsx'
 import { ListText } from './ListText.tsx'
 
-/** What to set aside this month, the bills that make it up, and what should be saved by its end. */
-export function SetAsideCard({ plan, today }: { plan: SetAside; today: string }) {
+/** What to set aside this month, what should be saved by its end, and the bills that make it up. */
+export function SetAsideCard({ plan }: { plan: SetAside }) {
   const { named, others } = biggestAsks(plan.dues)
   const shares = named.map(({ bill, monthly }) => ({ key: bill.id, name: bill.name, monthly }))
   if (others) {
     shares.push({ key: 'others', name: `${others.count} others`, monthly: others.monthly })
   }
   return (
-    <Hero main={{ label: 'Set aside this month', value: formatMoney(plan.monthly) }}>
+    <Hero main={{ label: THIS_MONTH, value: formatMoney(plan.monthly) }}>
+      {plan.shouldHave.amount !== plan.monthly.amount && (
+        <dl className="hero-target">
+          <dt>{TARGET}</dt>
+          <dd>{formatDigits(plan.shouldHave)}</dd>
+        </dl>
+      )}
       {/* One bill alone is the whole figure above. */}
       {shares.length > 1 && (
         <>
@@ -31,10 +37,6 @@ export function SetAsideCard({ plan, today }: { plan: SetAside; today: string })
           </ul>
         </>
       )}
-      <dl className="hero-by">
-        <dt>Should have by {dueDay(plan.monthEnd, today)}</dt>
-        <dd>{formatDigits(plan.shouldHave)}</dd>
-      </dl>
     </Hero>
   )
 }

@@ -6,6 +6,7 @@ import type { Payment, Recurring } from './records.ts'
 import {
   amountFor,
   biggestAsks,
+  countsFrom,
   nextDue,
   perMonth,
   setAside,
@@ -96,10 +97,6 @@ describe('set aside', () => {
     expect(setAside(plan([ending]), TODAY).dues).toHaveLength(1)
     const ended = { ...internet, endDate: '2026-12-01' }
     expect(setAside(plan([ended]), TODAY)).toMatchObject({ dues: [], shouldHave: money(0) })
-  })
-
-  it('names the last day of this month', () => {
-    expect(setAside(plan([]), TODAY).monthEnd).toBe('2026-12-31')
   })
 
   describe('worked examples, on 21 December 2026', () => {
@@ -432,6 +429,195 @@ describe('a new price', () => {
   })
 })
 
+describe('a new price counts from the month it was made known', () => {
+  const PAID = '2026-12-22'
+  const yearly = (amount: number) => ({ amount: money(amount), everyMonths: 12 })
+  const tax = bill('tax', { startDate: PAID, firstDue: PAID, ...yearly(3_000_000) })
+  const rent = bill('rent', { ...tax, id: 'rent', amount: money(300_000), everyMonths: 1 })
+  /** Paid on its due date, at a price that is for the next ones too. */
+  const setting = (one: Recurring, amount: number, overrides: Partial<Payment> = {}) =>
+    paid(one, PAID, { date: PAID, amount: money(amount), setsPrice: true, ...overrides })
+  const usual = paid(tax, PAID, { date: PAID })
+  const edit = (
+    one: Recurring,
+    payments: Payment[],
+    amount: number,
+    today: string,
+    how: 'new' | 'fix' = 'new',
+  ) => {
+    const due = nextDue(one, payments)
+    return withNext(one, payments, due, due, yearly(amount), how, today)
+  }
+  const times = (count: number, amount: number) => Array.from({ length: count }, () => amount)
+
+  /**
+   * What each month asks from December 2026 on, as the page says at its end. `states` has the bill and
+   * its payments from a month on. Each month must have what the one before had and what it asks.
+   */
+  const walk = (months: number, ...states: [string, Recurring, Payment[]][]) => {
+    const asks: number[] = []
+    for (let index = 0; index < months; index++) {
+      const { last } = periodRange(monthAt(2026 * 12 + 11 + index))
+      const [, one, payments] = states.findLast(([from]) => from <= last) ?? states[0] ?? []
+      if (!one || !payments) throw new Error('No bill')
+      const saved = setAside(plan([one], payments), last).dues.at(-1)?.saving
+      asks.push(saved?.monthly.amount ?? 0)
+      const asked = asks.reduce((sum, ask) => sum + ask, 0)
+      expect(saved?.shouldHave.amount, last).toBe(asked)
+    }
+    return asks
+  }
+  const total = (asks: number[]) => asks.reduce((sum, ask) => sum + ask, 0)
+
+  it('A. a monthly bill paid for a year asks the same every month of it', () => {
+    const asks = walk(12, [PAID, rent, [setting(rent, 3_000_000, { months: 12 })]])
+    expect(asks).toEqual(times(12, 250_000))
+    expect(total(asks)).toBe(3_000_000)
+  })
+
+  it('B. a yearly bill paid at a higher price', () => {
+    const asks = walk(12, [PAID, tax, [setting(tax, 3_600_000)]])
+    expect(asks).toEqual(times(12, 300_000))
+    expect(total(asks)).toBe(3_600_000)
+  })
+
+  const MARCH = '2027-03-10'
+  const MAY = '2027-05-10'
+  const raised = edit(tax, [usual], 3_600_000, MARCH)
+
+  it('C. raised in the form while saving', () => {
+    const asks = walk(12, [PAID, tax, [usual]], [MARCH, raised, [usual]])
+    expect(asks).toEqual([...times(3, 250_000), ...times(6, 316_667), ...times(3, 316_666)])
+    expect(total(asks)).toBe(3_600_000)
+    // The due date already paid keeps its price.
+    expect(termsAt(raised, [usual], PAID).amount).toEqual(money(3_000_000))
+    expect(termsAt(raised, [usual], '2027-12-22').amount).toEqual(money(3_600_000))
+  })
+
+  it('D. raised by a payment made late', () => {
+    const late = setting(tax, 3_600_000, { date: '2027-01-12' })
+    const asks = walk(12, [PAID, tax, []], ['2027-01-12', tax, [late]])
+    // While December is unpaid its price is owed too, so December counts the next one alone.
+    expect(asks).toEqual([250_000, ...times(5, 304_546), ...times(6, 304_545)])
+    expect(total(asks)).toBe(3_600_000)
+  })
+
+  it('raised by a payment recorded months after it was made', () => {
+    const recorded = '2027-05-10'
+    const createdAt = new Date(`${recorded}T12:00:00`).getTime()
+    const late = setting(tax, 3_600_000, { date: PAID, createdAt })
+    const asks = walk(12, [PAID, tax, []], [recorded, tax, [late]])
+    // December to April asked for the old price, so 2.350.000 is left for 7 months.
+    expect(asks).toEqual([...times(5, 250_000), ...times(2, 335_715), ...times(5, 335_714)])
+    expect(total(asks)).toBe(3_600_000)
+  })
+
+  it('E. a monthly bill paid for 3 months', () => {
+    const asks = walk(3, [PAID, rent, [setting(rent, 750_000, { months: 3 })]])
+    expect(asks).toEqual(times(3, 250_000))
+  })
+
+  it('F. lowered in the form while saving', () => {
+    const lowered = edit(tax, [usual], 2_400_000, MARCH)
+    const asks = walk(12, [PAID, tax, [usual]], [MARCH, lowered, [usual]])
+    expect(asks).toEqual([...times(3, 250_000), ...times(3, 183_334), ...times(6, 183_333)])
+    expect(total(asks)).toBe(2_400_000)
+  })
+
+  it('edited twice, each month keeps what it asked', () => {
+    const before = [...times(3, 250_000), ...times(2, 316_667)]
+    const again = (amount: number) =>
+      walk(
+        12,
+        [PAID, tax, [usual]],
+        [MARCH, raised, [usual]],
+        [MAY, edit(raised, [usual], amount, MAY), [usual]],
+      )
+    const higher = again(3_900_000)
+    expect(higher).toEqual([...before, ...times(5, 359_524), ...times(2, 359_523)])
+    expect(total(higher)).toBe(3_900_000)
+    // Back to the first price: March and April still asked for more.
+    const back = again(3_000_000)
+    expect(back).toEqual([...before, ...times(2, 230_953), ...times(5, 230_952)])
+    expect(total(back)).toBe(3_000_000)
+  })
+
+  it('edited twice in one month, only the last counts', () => {
+    const first = edit(tax, [usual], 3_300_000, MARCH)
+    const second = edit(first, [usual], 3_600_000, MARCH)
+    const asks = (one: Recurring) => walk(12, [PAID, tax, [usual]], [MARCH, one, [usual]])
+    expect(asks(second)).toEqual(asks(raised))
+    expect(edit(first, [usual], 3_000_000, MARCH)).toEqual(tax)
+  })
+
+  it('edited in the month it was paid, it counts from that month', () => {
+    const asks = walk(12, [PAID, edit(tax, [usual], 3_600_000, '2026-12-23'), [usual]])
+    expect(asks).toEqual(times(12, 300_000))
+  })
+
+  it('edited after a payment set it, the months between keep the price of the payment', () => {
+    const payments = [setting(tax, 3_600_000)]
+    const later = edit(tax, payments, 4_200_000, MARCH)
+    const asks = walk(12, [PAID, tax, payments], [MARCH, later, payments])
+    expect(asks).toEqual([...times(3, 300_000), ...times(6, 366_667), ...times(3, 366_666)])
+  })
+
+  it('a mistake fixed corrects the months that counted it, and none before', () => {
+    const { monthly, shouldHave } = setAside(
+      plan([edit(raised, [usual], 3_900_000, MAY, 'fix')], [usual]),
+      MAY,
+    )
+    // 3 months of 250.000, then 3.150.000 over 9 months.
+    expect([monthly.amount, shouldHave.amount]).toEqual([350_000, 1_800_000])
+    // The same for a price that a payment set, from the month of that payment.
+    const payments = [setting(tax, 3_600_000)]
+    const fixed = setAside(plan([edit(tax, payments, 3_900_000, MAY, 'fix')], payments), MAY)
+    expect([fixed.monthly.amount, fixed.shouldHave.amount]).toEqual([325_000, 1_950_000])
+  })
+
+  it('moving the due date as well leaves what the months over asked', () => {
+    for (const next of ['2027-12-10', '2027-12-28']) {
+      const moved = withNext(raised, [usual], '2027-12-22', next, yearly(3_600_000), 'new', MAY)
+      const asks = walk(12, [PAID, tax, [usual]], [MARCH, raised, [usual]], [MAY, moved, [usual]])
+      expect(asks, next).toEqual([...times(3, 250_000), ...times(6, 316_667), ...times(3, 316_666)])
+    }
+  })
+
+  it('moving the due date to a month that is over does not make the price known in it', () => {
+    const dearer = edit(tax, [], 3_600_000, '2026-12-23')
+    const next = '2026-11-28'
+    const moved = withNext(dearer, [], PAID, next, yearly(3_600_000), 'new', '2026-12-24')
+    const later = setAside(plan([moved]), '2026-12-24').dues.at(-1)
+    // November asked 250.000, and 3.350.000 is left over 11 months.
+    expect(later?.due).toBe('2027-11-28')
+    expect(later?.saving.monthly).toEqual(money(304_546))
+    expect(later?.saving.shouldHave).toEqual(money(554_546))
+  })
+
+  it('a payment that set it and is corrected or deleted corrects every month since', () => {
+    const at = (payment: Payment) => {
+      const due = setAside(plan([tax], [payment]), MARCH).dues.at(-1)
+      return [due?.due, due?.saving.monthly.amount, due?.saving.shouldHave.amount]
+    }
+    const first = setting(tax, 3_600_000)
+    expect(at(first)).toEqual(['2027-12-22', 300_000, 1_200_000])
+    expect(at({ ...first, amount: money(3_900_000) })).toEqual(['2027-12-22', 325_000, 1_300_000])
+    expect(at({ ...first, ...deleted })).toEqual(['2027-12-22', 250_000, 1_000_000])
+  })
+
+  it('names the first month that counts it', () => {
+    const named = (due: string, everyMonths: number, today: string) =>
+      periodRange(countsFrom(due, everyMonths, today)).first
+    expect(named('2027-12-22', 12, MARCH)).toBe('2027-03-01')
+    // December saves for a monthly bill due in January.
+    expect(named('2027-01-20', 1, PAID)).toBe('2026-12-01')
+    // Paid ahead, so that saving starts later.
+    expect(named('2027-12-22', 1, MARCH)).toBe('2027-11-01')
+    // Missed: that payment costs the new price too.
+    expect(named('2027-01-20', 12, '2027-02-05')).toBe('2027-01-01')
+  })
+})
+
 describe('correcting the months of a payment', () => {
   const due = internet.firstDue
   const pays = (amount: number, setsPrice: boolean) =>
@@ -459,6 +645,21 @@ describe('correcting the months of a payment', () => {
       next: '2027-03-20',
       terms: { amount: money(450_000), everyMonths: 1 },
     })
+  })
+
+  it('adds up each due date at its own price, when the price went up in between', () => {
+    const gas = bill('gas', {
+      firstDue: '2026-10-20',
+      amount: money(300_000),
+      everyMonths: 1,
+      changes: [{ from: '2026-11-01', amount: money(400_000), everyMonths: 1, setAt: 1 }],
+    })
+    const both = paid(gas, '2026-10-20', { amount: money(700_000) }, 2)
+    const amounts = (payment: Payment) =>
+      [1, 2, 3].map((months) => amountFor(payment, months, plan([gas], [payment])).amount)
+    expect(amounts(both)).toEqual([300_000, 700_000, 1_100_000])
+    // One that sets the price costs the same each month, as it was paid.
+    expect(amounts({ ...both, setsPrice: true })).toEqual([350_000, 700_000, 1_050_000])
   })
 
   it('changes nothing when the months stay', () => {
@@ -523,6 +724,47 @@ describe('a bill paid in the month after it was due', () => {
     // Next due in October 2027, so saved for from December to September.
     const { monthly, shouldHave } = setAside(all, '2026-12-18')
     expect([monthly.amount, shouldHave.amount]).toEqual([100_000, 100_000])
+  })
+})
+
+describe('several missed payments caught up in one, on 18 December 2026', () => {
+  const figures = (one: Recurring, ...payments: Payment[]) => {
+    const { monthly, shouldHave } = setAside(plan([one], payments), TODAY)
+    return [monthly.amount, shouldHave.amount]
+  }
+
+  it('asks the same each month for one that comes every 3 months, and needs only what is left', () => {
+    const water = bill('water', {
+      startDate: '2026-05-01',
+      firstDue: '2026-07-10',
+      amount: money(300_000),
+      everyMonths: 3,
+    })
+    // July and October in full, and October to December for January.
+    expect(figures(water)).toEqual([100_000, 900_000])
+    const both = paid(water, '2026-07-10', { amount: money(600_000) }, 6)
+    expect(figures(water, both)).toEqual([100_000, 300_000])
+    expect(figures(water, paid(water, '2026-07-10'))).toEqual([100_000, 600_000])
+  })
+
+  it('saves from the month of the payment when that also covers a due date still to come', () => {
+    const water = bill('water', {
+      startDate: '2026-05-01',
+      firstDue: '2026-07-10',
+      amount: money(300_000),
+      everyMonths: 3,
+    })
+    const ahead = paid(water, '2026-07-10', { amount: money(900_000) }, 9)
+    // Next due on 10 April, so saved for from January.
+    expect(figures(water, ahead)).toEqual([0, 0])
+    const yearly = bill('yearly', {
+      startDate: '2026-01-01',
+      firstDue: '2026-03-10',
+      amount: money(1_200_000),
+      everyMonths: 12,
+    })
+    // Paid to March 2028, so nothing yet.
+    expect(figures(yearly, paid(yearly, '2026-03-10', {}, 24))).toEqual([0, 0])
   })
 })
 

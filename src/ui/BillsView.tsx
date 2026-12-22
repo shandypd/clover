@@ -3,12 +3,15 @@ import { Repeat } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { db, readRecords } from '../data/db.ts'
 import { rowsOf, type Row, type RowNote } from '../domain/dueRows.ts'
+import { missedOf, toPay, type ToPay } from '../domain/missed.ts'
 import { formatDigits } from '../domain/money.ts'
 import { periodOf } from '../domain/period.ts'
 import type { Payment, Recurring } from '../domain/records.ts'
-import { setAside, type Due } from '../domain/recurring.ts'
-import { dueDay, endText, fitted, oftenLabel, periodShort } from './format.ts'
+import { setAside } from '../domain/recurring.ts'
+import { BillRow } from './BillRow.tsx'
+import { dueDay, endText, oftenLabel, periodShort, unbroken } from './format.ts'
 import { ListText } from './ListText.tsx'
+import { MissedCard } from './MissedCard.tsx'
 import { whenFound } from './motion.ts'
 import { PageTitle } from './PageHead.tsx'
 import { AddToList, Empty, Loading } from './PageStates.tsx'
@@ -18,17 +21,17 @@ import { SetAsideCard } from './SetAsideCard.tsx'
 
 type Open =
   | { kind: 'edit'; bill: Recurring | null }
-  | { kind: 'pay'; due: Due }
+  | { kind: 'pay'; paying: ToPay }
   | { kind: 'payment'; payment: Payment }
   | null
 
 /** Bills that come back, and what to set aside for them each month. */
 export function BillsView({ today }: { today: string }) {
   const [open, setOpenSheet] = useState<Open>(null)
-  /** A bill just added or paid, to bring into sight once its row is there. Each time a new one. */
+  /** A bill just saved, or its new payment, to bring its row into sight. Each time a new one. */
   const [saved, setSaved] = useState<{ id: string } | null>(null)
-  /** A bill just paid, whose row says so until something else is opened. */
-  const [paid, setPaid] = useState<string | null>(null)
+  /** The id of a payment just made. The row of its bill says so until something else is opened. */
+  const [paidId, setPaidId] = useState<string | null>(null)
   const records = useLiveQuery(() => readRecords(db))
   useEffect(() => {
     if (!saved) return
@@ -36,7 +39,7 @@ export function BillsView({ today }: { today: string }) {
     return whenFound(find, (row) => void row.scrollIntoView({ block: 'nearest' }))
   }, [saved])
   const setOpen = (next: Open) => {
-    setPaid(null)
+    setPaidId(null)
     setOpenSheet(next)
   }
   if (!records) return <Loading />
@@ -45,12 +48,22 @@ export function BillsView({ today }: { today: string }) {
   const shown = new Set(plan.dues.map(({ bill }) => bill.id))
   const ended = records.recurring.filter((bill) => bill.deletedAt === null && !shown.has(bill.id))
   const close = () => setOpenSheet(null)
+  // Once it is read back, so that a row says so only when its figures count it too.
+  const paid = records.payments.find(({ id }) => id === paidId) ?? null
+  const paidOf = (billId: string) => (paid?.billId === billId ? paid : null)
   const onPaid = (id: string) => {
-    setPaid(id)
+    setPaidId(id)
     setSaved({ id })
   }
   const add = () => setOpen({ kind: 'edit', bill: null })
+  const edit = (bill: Recurring) => setOpen({ kind: 'edit', bill })
+  const duesOf = (bill: Recurring | null) => plan.dues.filter((due) => due.bill.id === bill?.id)
+  const pay = (bill: Recurring) => {
+    const paying = toPay(duesOf(bill))
+    if (paying) setOpen({ kind: 'pay', paying })
+  }
   const rows = rowsOf(plan.dues, today)
+  const missed = missedOf(plan.dues)
 
   return (
     <>
@@ -62,23 +75,27 @@ export function BillsView({ today }: { today: string }) {
         </Empty>
       ) : (
         <>
-          <SetAsideCard plan={plan} today={today} />
+          <SetAsideCard plan={plan} />
+          {missed.length > 0 && (
+            <MissedCard missed={missed} paid={paid} today={today} onEdit={edit} onPay={pay} />
+          )}
           {rows.length > 0 && (
             <section>
               <h2>Coming up</h2>
               <ul className="bills">
-                {rows.map((row, index) => (
+                {rows.map((row) => (
                   <DueRow
-                    key={`${row.due.bill.id} ${row.due.due}`}
+                    key={row.due.bill.id}
                     {...row}
-                    // On the bill's first row only, when it has another one missed.
+                    // While more of it is missed, its row above says so.
                     paid={
-                      paid === row.due.bill.id &&
-                      rows.findIndex(({ due }) => due.bill.id === paid) === index
+                      missed.some(({ bill }) => bill.id === row.due.bill.id)
+                        ? null
+                        : paidOf(row.due.bill.id)
                     }
                     today={today}
-                    onEdit={() => setOpen({ kind: 'edit', bill: row.due.bill })}
-                    onPay={() => setOpen({ kind: 'pay', due: row.due })}
+                    onEdit={() => edit(row.due.bill)}
+                    onPay={() => pay(row.due.bill)}
                   />
                 ))}
               </ul>
@@ -90,19 +107,12 @@ export function BillsView({ today }: { today: string }) {
               <h2>Ended</h2>
               <ul className="bills">
                 {ended.map((bill) => (
-                  <li key={bill.id} data-entry={bill.id}>
-                    <button
-                      type="button"
-                      className="row"
-                      onClick={() => setOpen({ kind: 'edit', bill })}
-                    >
+                  <li key={bill.id} data-entry={paidOf(bill.id)?.id ?? bill.id}>
+                    <button type="button" className="row" onClick={() => edit(bill)}>
                       <ListText
                         name={bill.name}
                         detail={
-                          [
-                            paid === bill.id && 'Paid.',
-                            bill.endDate && endText(bill.endDate, today),
-                          ]
+                          [paidOf(bill.id) && 'Paid.', bill.endDate && endText(bill.endDate, today)]
                             .filter(Boolean)
                             .join(' ') || undefined
                         }
@@ -119,9 +129,9 @@ export function BillsView({ today }: { today: string }) {
         <RecurringForm
           bill={open.bill}
           payments={records.payments}
-          dues={plan.dues.filter(({ bill }) => bill.id === open.bill?.id)}
+          dues={duesOf(open.bill)}
           today={today}
-          onPay={(due) => setOpen({ kind: 'pay', due })}
+          onPay={() => open.bill && pay(open.bill)}
           onPayment={(payment) => setOpen({ kind: 'payment', payment })}
           onSaved={(id) => setSaved({ id })}
           onClose={close}
@@ -129,7 +139,7 @@ export function BillsView({ today }: { today: string }) {
       )}
       {open?.kind === 'pay' && (
         <PayForm
-          paying={open.due}
+          paying={open.paying}
           records={records}
           today={today}
           onPaid={onPaid}
@@ -144,48 +154,23 @@ export function BillsView({ today }: { today: string }) {
 }
 
 function DueRow(
-  props: Row & { paid: boolean; today: string; onEdit: () => void; onPay: () => void },
+  props: Row & { paid: Payment | null; today: string; onEdit: () => void; onPay: () => void },
 ) {
   const { due, payable, note, paid, today } = props
   const { bill, price, everyMonths } = due
-  return (
-    <li className="due" data-entry={bill.id}>
-      <button type="button" className="row" onClick={props.onEdit}>
-        <ListText name={bill.name} detail={dueText(due, paid, today)} />
-        <span className="amount" style={fitted(formatDigits(price))}>
-          {formatDigits(price)}
-          <small>{oftenLabel(everyMonths).toLowerCase()}</small>
-        </span>
-        {note && <small className="note">{noteText(note, today)}</small>}
-      </button>
-      {payable && (
-        <button
-          type="button"
-          className="chip"
-          aria-label={`Pay ${bill.name}`}
-          onClick={props.onPay}
-        >
-          Pay
-        </button>
-      )}
-    </li>
-  )
-}
-
-/** Keeps a day and its month together where a line breaks, as a very large price makes it do. */
-const unbroken = (day: string) => day.replace(' ', '\u00a0')
-
-function dueText(due: Due, paid: boolean, today: string) {
   const day = unbroken(due.due === today ? 'today' : dueDay(due.due, today))
-  if (due.overdue) {
-    return (
-      <span className="negative">
-        {paid ? `Paid. Next missed, due ${day}` : `Missed, due ${day}`}
-      </span>
-    )
-  }
-  if (paid) return `Paid. Next due ${day}`
-  return `Due ${day}`
+  return (
+    <BillRow
+      entry={paid?.id ?? bill.id}
+      name={bill.name}
+      detail={paid ? `Paid. Next due ${day}` : `Due ${day}`}
+      figure={price}
+      often={oftenLabel(everyMonths).toLowerCase()}
+      note={note && noteText(note, today)}
+      onEdit={props.onEdit}
+      onPay={payable ? props.onPay : undefined}
+    />
+  )
 }
 
 function noteText(note: RowNote, today: string) {
@@ -193,6 +178,6 @@ function noteText(note: RowNote, today: string) {
   if (note.kind === 'later') {
     return `Set aside from ${periodShort(periodOf(note.from), today)}`
   }
-  const ask = `Set\u00a0aside\u00a0${formatDigits(note.ask)}`
+  const ask = `Set\u00a0aside ${formatDigits(note.ask)}`
   return note.usual ? `${ask}, usually\u00a0${formatDigits(note.usual)}` : ask
 }

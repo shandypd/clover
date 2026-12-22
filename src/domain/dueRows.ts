@@ -1,5 +1,5 @@
 import { money, type Money } from './money.ts'
-import { periodRange, periodOf } from './period.ts'
+import { monthOf, periodRange, periodOf } from './period.ts'
 import { perMonth, type Due } from './recurring.ts'
 
 /** What a row says is set aside for its bill, when its price does not already say it. */
@@ -12,31 +12,24 @@ export type RowNote =
 
 export interface Row {
   readonly due: Due
-  /** Only the oldest one unpaid, and only when missed or due this month. Others pay from the form. */
+  /** Only when due this month, and nothing before it was missed. Others pay from the form. */
   readonly payable: boolean
-  /** Never on a missed one, so that a bill says it once. */
   readonly note: RowNote | null
 }
 
 /**
- * One row for each bill, and one for each payment that was missed. One due this month stands for the
- * one after it too, which is saved for this month as well.
+ * What is coming: one row for each bill, with its next due date from today on. One due this month
+ * stands for the one after it too, which is saved for this month as well. What was missed is in
+ * missed.ts.
  */
 export function rowsOf(dues: readonly Due[], today: string): Row[] {
   const rows: Row[] = []
   for (const due of dues) {
-    const listed = rows.some((row) => row.due.bill.id === due.bill.id && !row.due.overdue)
-    if (listed) continue
-    const oldest = !rows.some((other) => other.due.bill.id === due.bill.id)
-    const soon = due.overdue || due.due.slice(0, 7) <= today.slice(0, 7)
-    const note = due.overdue
-      ? null
-      : noteOf(
-          due,
-          dues.filter(({ bill }) => bill.id === due.bill.id),
-          today,
-        )
-    rows.push({ due, payable: oldest && soon, note })
+    const listed = rows.some((row) => row.due.bill.id === due.bill.id)
+    if (due.overdue || listed) continue
+    const ofBill = dues.filter(({ bill }) => bill.id === due.bill.id)
+    const payable = monthOf(due.due) <= monthOf(today) && !ofBill.some(({ overdue }) => overdue)
+    rows.push({ due, payable, note: noteOf(due, ofBill, today) })
   }
   return rows
 }

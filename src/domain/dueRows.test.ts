@@ -25,14 +25,11 @@ describe('which bills can be paid from the list', () => {
     ])
   })
 
-  it('offers Pay for a missed one only, not for the one after it', () => {
-    const missed = bill('missed', { name: 'Missed', firstDue: '2026-11-10', everyMonths: 1 })
-    const rows = rowsFor(missed)
-    expect(rows.slice(0, 2).map(({ due, payable }) => [due.due, due.overdue, payable])).toEqual([
-      ['2026-11-10', true, true],
-      ['2026-12-10', true, false],
+  it('offers no Pay for one with a missed payment, which is paid first, above', () => {
+    const missed = bill('missed', { name: 'Missed', firstDue: '2026-11-20', everyMonths: 1 })
+    expect(rowsFor(missed).map(({ due, payable }) => [due.due, payable])).toEqual([
+      ['2026-12-20', false],
     ])
-    expect(rows.slice(2).some(({ payable }) => payable)).toBe(false)
   })
 })
 
@@ -75,17 +72,14 @@ describe('what a row says is set aside, on 18 December 2026', () => {
     expect([plan.monthly, plan.shouldHave]).toEqual([money(4_500_000), money(4_500_000)])
   })
 
-  it('on the row that is not missed only', () => {
+  it('on the row of what is coming, also for a bill with a missed payment', () => {
     const car = bill('car', {
       name: 'Car tax',
       startDate: '2026-10-01',
       firstDue: '2026-10-10',
       amount: money(3_600_000),
     })
-    expect(lines([car])).toEqual([
-      ['Car tax', '2026-10-10', null],
-      ['Car tax', '2027-10-10', asks(300_000)],
-    ])
+    expect(lines([car])).toEqual([['Car tax', '2027-10-10', asks(300_000)]])
     expect(setAside(records({ recurring: [car] }), TODAY).shouldHave).toEqual(money(4_500_000))
   })
 
