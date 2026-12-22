@@ -30,7 +30,7 @@ it('what to set aside: a missed bill in full by now, and the same each month onc
   // Saved from December to May.
   await addBill(phone, 'Car tax', '2400000', '2027-06-15', 'Every year')
   // January's Netflix is saved in December, as if December's were paid on time.
-  await phone.see('Set aside this month\nRp 586.000\nTarget, this month included\n772.000')
+  await phone.see('Set aside this month\nRp 586.000\nTarget\n772.000')
   await phone.see(
     'Car tax\n400.000\nNetflix\n186.000\nMissed\nNetflix\nDue 15 Dec\n186.000\nevery month',
   )
@@ -60,7 +60,7 @@ it('just paid: the bill stays in sight and says what is due next', async () => {
 it('several payments missed: Pay and Save catch up on all of them, and the month asks the same', async () => {
   const phone = await exampleA()
   await phone.see('Missed\nMusic\nSince 20 Sept\n165.000\n3 payments')
-  await phone.see('Rp 4.700.000\nTarget, this month included\n5.320.000\nRent')
+  await phone.see('Rp 4.700.000\nTarget\n5.320.000\nRent')
   // One bill, so its own figure is all of it.
   expect(await phone.text()).not.toContain('in all')
   // What comes next has a row of its own, without Pay, as the missed ones are paid first.
@@ -73,7 +73,7 @@ it('several payments missed: Pay and Save catch up on all of them, and the month
   expect(await phone.text()).not.toMatch(/Save for the next|Use this amount/)
   await phone.tap('Save')
   await phone.closed()
-  await phone.see('Set aside this month\nRp 4.700.000\nTarget, this month included\n5.155.000')
+  await phone.see('Set aside this month\nRp 4.700.000\nTarget\n5.155.000')
   await phone.see('Music\nPaid. Next due 20 Dec\n55.000\nevery month\nPay')
   expect(await phone.inSight('Paid. Next due 20 Dec')).toBe(true)
   expect(await phone.text()).not.toContain('Missed')
@@ -116,7 +116,7 @@ it('several payments missed: paying one or two of them says how many are left', 
   await phone.back()
   await payOne()
   await phone.see('Missed\nMusic\nPaid. Rest since 20 Oct\n110.000\n2 payments')
-  await phone.see('Set aside this month\nRp 4.700.000\nTarget, this month included\n5.265.000')
+  await phone.see('Set aside this month\nRp 4.700.000\nTarget\n5.265.000')
   await payOne()
   await phone.see('Missed\nMusic\nPaid. Rest due 20 Nov\n55.000\nevery month')
   // Only until something else is opened.
@@ -125,7 +125,7 @@ it('several payments missed: paying one or two of them says how many are left', 
   await phone.see('Missed\nMusic\nDue 20 Nov\n55.000')
   // Pay now in the form starts at what was missed too.
   await phone.tap('Music Due 20 Nov')
-  await phone.see('Set aside this month\n55.000\nTarget, this month included\n165.000')
+  await phone.see('Set aside this month\n55.000\nTarget\n165.000')
   await phone.tap('Pay now')
   await phone.see('Pay Music\n\nDue 20 Nov')
   expect(await phone.value('Pays for')).toBe('1 month')
@@ -139,20 +139,34 @@ async function typeAmount(phone: Phone, digits: string) {
   for (const digit of digits) await phone.press(digit)
 }
 
-it('a late fee on a missed bill: the price and the month stay as they were', async () => {
+it('a late fee on a missed bill: once unticked, the price and the month stay as they were', async () => {
   const phone = await newPhone('2026-12-22T10:00:00+07:00')
   await addBill(phone, 'Internet', '300000', '2026-12-10')
   await phone.see('Set aside this month\nRp 300.000')
   await phone.tap('Pay Internet')
   await typeAmount(phone, '315000')
-  // Offered, in case it is a new price, but not chosen for the user.
-  await phone.see('Use this amount next time')
-  expect(await phone.read(`document.querySelector('.check input').checked`)).toBe(false)
+  await phone.tapField('Use this amount next time')
   await phone.tap('Save')
   await phone.closed()
   await phone.see('Internet\nPaid. Next due 10 Jan\n300.000')
   await phone.see('Set aside this month\nRp 300.000')
 })
+
+it.each([
+  ['more, on a missed bill', '2026-12-10', '330000', '330.000'],
+  ['less, on a missed bill', '2026-12-10', '270000', '270.000'],
+  ['more, in time', '2026-12-26', '330000', '330.000'],
+  ['less, in time', '2026-12-26', '270000', '270.000'],
+])(
+  'another amount: paying %s makes it the price of the next ones',
+  async (_, due, typed, price) => {
+    const phone = await newPhone('2026-12-22T10:00:00+07:00')
+    await addBill(phone, 'Internet', '300000', due)
+    await payBill(phone, 'Internet', typed)
+    await phone.see(`Jan\n${price}\nevery month`)
+    await phone.see(`Set aside this month\nRp ${price}`)
+  },
+)
 
 it('part of what was missed: the months follow the amount typed, until they are chosen', async () => {
   const phone = await newPhone('2026-12-18T10:00:00+07:00')
@@ -252,7 +266,7 @@ it('a bill paid before it was added: saving counts from that payment, and nothin
   await phone.tap('Save')
   await phone.closed()
   // Saved from March to February, 200.000 a month.
-  await phone.see('Set aside this month\nRp 200.000\nTarget, this month included\n2.000.000')
+  await phone.see('Set aside this month\nRp 200.000\nTarget\n2.000.000')
   await phone.see('Car tax\nDue 10 Mar\n2.400.000\nevery year\nSet aside 200.000')
   expect(await phone.text()).not.toContain('Missed')
   await phone.tap('Car tax')
@@ -301,8 +315,8 @@ it('bills: one row for each, and Pay only on one that is missed or due this mont
 
 it('a wrong number of months: the amount follows, and the bill stays monthly', async () => {
   const phone = await newPhone()
-  // Dearer than before, and chosen as the price of the next ones.
-  await internetPaid(phone, '330000', true)
+  // Dearer than before, so also the price of the next ones.
+  await internetPaid(phone, '330000')
   await phone.choose('Pays for', '3 months')
   expect(await phone.value('Amount')).toBe('990.000')
   await phone.choose('Pays for', '1 month')
@@ -329,7 +343,7 @@ it('a wrong number of months: an amount typed in the same edit stays', async () 
 
 it('a wrong price: correcting the payment that set it corrects the next ones', async () => {
   const phone = await newPhone()
-  await internetPaid(phone, '3000000', true)
+  await internetPaid(phone, '3000000')
   await phone.back()
   await phone.see('Due 18 Jan\n3.000.000')
   await phone.tap('Internet')
@@ -383,7 +397,7 @@ it('a year paid at once, saving for the next: ten months later it still asks the
   await phone.closed()
   await phone.see('Set aside this month\nRp 250.000')
   await phone.sleepUntil('2027-10-10T10:00:00+07:00')
-  await phone.see('Set aside this month\nRp 250.000\nTarget, this month included\n2.750.000')
+  await phone.see('Set aside this month\nRp 250.000\nTarget\n2.750.000')
 })
 
 it('a dearer bill already paid: the new price counts from this month, not from its due date', async () => {
@@ -396,7 +410,7 @@ it('a dearer bill already paid: the new price counts from this month, not from i
   await phone.see('Counts from March on.')
   await phone.tap('Save')
   await phone.closed()
-  await phone.see('Set aside this month\nRp 316.667\nTarget, this month included\n1.066.667')
+  await phone.see('Set aside this month\nRp 316.667\nTarget\n1.066.667')
 })
 
 it('a payment for several missed ones, corrected: it says what is short, and offers them all', async () => {

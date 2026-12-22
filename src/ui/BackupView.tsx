@@ -7,7 +7,6 @@ import { BACKUP_DAYS } from '../domain/backupReminder.ts'
 import { showDate } from '../domain/rules.ts'
 import { isoDay } from '../domain/period.ts'
 import { Hero } from './Hero.tsx'
-import { PageTitle } from './PageHead.tsx'
 import { explain } from './formInput.ts'
 import {
   answerAboutBackup,
@@ -107,7 +106,7 @@ export function BackupView({ today }: { today: string }) {
 
   return (
     <>
-      <PageTitle title="Backup" />
+      <h2 className="page-part">Backup</h2>
       <Hero
         main={{
           label: 'Last backup from this phone',

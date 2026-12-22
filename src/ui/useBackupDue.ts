@@ -50,7 +50,7 @@ export const useAskingAboutBackup = () =>
 export const useLastBackup = () => useSyncExternalStore(subscribe, () => read(KEY))
 
 /**
- * Whether a backup is due. Nothing when the data cannot be read: the tab bar asks too, outside the
+ * Whether a backup is due. Nothing when the data cannot be read: the head of the page asks too, outside the
  * error boundary, and the page shown explains the problem.
  */
 export function useBackupDue(today: string): BackupDue {

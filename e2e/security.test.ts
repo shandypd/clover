@@ -80,7 +80,7 @@ it('every page opens without breaking the policy', async () => {
     await phone.see('Cancel')
     await phone.back()
     await phone.closed()
-    await phone.tap('Backup')
+    await phone.tap('Settings')
     await phone.see('Export backup')
     expect(phone.errors).toEqual([])
   } finally {

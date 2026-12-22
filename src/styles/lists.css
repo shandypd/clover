@@ -58,9 +58,9 @@ li + li > .row {
   display: block;
 }
 
-/* Clear of the tab bar when a new entry is brought into sight. */
+/* Clear of the edges when a new entry is brought into sight. */
 [data-entry] {
-  scroll-margin-block: 1rem 6rem;
+  scroll-margin-block: 1rem;
 }
 
 /* The same for the rows built by ListText. A name's last digits are never cut. */

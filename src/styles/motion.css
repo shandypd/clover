@@ -31,11 +31,6 @@
   }
 }
 
-/* The bar is see-through, and its own blur is not drawn while a page is moving. */
-::view-transition-group(nav) {
-  backdrop-filter: blur(16px);
-}
-
 @keyframes fade-out {
   to {
     opacity: 0;

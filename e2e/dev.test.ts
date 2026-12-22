@@ -51,7 +51,7 @@ async function open(url: string, now?: string): Promise<Phone> {
 const openDev = () => open(devApp.url, '2026-12-19T10:00:00+07:00')
 
 async function loadTypical(phone: Phone) {
-  await phone.tap('Backup')
+  await phone.tap('Settings')
   await phone.tap('Typical')
   await phone.see('Set aside this month')
 }
@@ -88,10 +88,10 @@ describe('sample data', () => {
     const phone = await openDev()
     await phone.see(FIRST_START)
     phone.answer = false
-    await phone.tap('Backup')
+    await phone.tap('Settings')
     await phone.tap('Typical')
     expect(phone.asked).toEqual(['Replace everything in this app with sample data?'])
-    await phone.tap('Bills')
+    await phone.tap('Back to Bills')
     await phone.see(FIRST_START)
     phone.answer = true
     await loadTypical(phone)
@@ -115,11 +115,10 @@ describe('erase everything', () => {
     const phone = await openDev()
     await loadTypical(phone)
     await phone.tap('Switch to dark theme')
-    await phone.tap('Backup')
+    await phone.tap('Settings')
     await phone.tap('Erase everything')
     await phone.see(FIRST_START)
     expect(await phone.read('localStorage.length')).toBe(0)
-    await phone.tap('Bills')
     expect(await phone.text()).not.toContain('Netflix')
   })
 
@@ -175,7 +174,7 @@ describe('update now', () => {
   it('shows a new version at once, and says when there is none or no connection', async () => {
     const phone = await open(host.url)
     await phone.read(`navigator.serviceWorker.ready.then(() => true)`)
-    await phone.tap('Backup')
+    await phone.tap('Settings')
     await phone.tap('Update now')
     await phone.see('This is the newest version.')
 
@@ -202,7 +201,7 @@ describe('update now', () => {
 it('its backup is marked, and the real app refuses it', async () => {
   const dev = await openDev()
   await loadTypical(dev)
-  await dev.tap('Backup')
+  await dev.tap('Settings')
   await dev.fill('Password, 12+ characters', PASSWORD)
   await dev.fill('Repeat the password', PASSWORD)
   await dev.tap('Export backup')
@@ -210,12 +209,12 @@ it('its backup is marked, and the real app refuses it', async () => {
   expect(basename(file)).toContain('clover-dev-')
 
   const real = await open(realApp.url)
-  await real.tap('Backup')
+  await real.tap('Settings')
   await real.attach(file)
   await real.fill('Password', PASSWORD)
   await real.tap('Import backup')
   await real.see('This backup is from a test app. Nothing was imported.')
-  await real.tap('Bills')
+  await real.tap('Back to Bills')
   await real.see(FIRST_START)
 })
 

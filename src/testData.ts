@@ -5,9 +5,12 @@ import {
   emptyRecordSet,
   paymentSchema,
   recurringSchema,
+  settingsSchema,
+  SETTINGS_ID,
   type Payment,
   type RecordSet,
   type Recurring,
+  type Settings,
 } from './domain/records.ts'
 
 /** A yearly payment, added in December 2026. */
@@ -19,6 +22,7 @@ export const carTax: RecurringDraft = {
   everyMonths: 12,
   changes: [],
   endDate: null,
+  buffer: null,
 }
 
 /** Needs the id of a saved bill, such as `carTax`. */
@@ -41,5 +45,9 @@ export const bill = (id: string, overrides: Partial<Recurring> = {}): Recurring 
   recurringSchema.parse({ ...stored, id, ...carTax, ...overrides })
 export const payment = (id: string, overrides: Partial<Payment> = {}): Payment =>
   paymentSchema.parse({ ...stored, id, ...carTaxPaid('carTax'), ...overrides })
+
+/** Settings with a default buffer, in percent. */
+export const settings = (buffer: number, overrides: Partial<Settings> = {}): Settings =>
+  settingsSchema.parse({ ...stored, id: SETTINGS_ID, buffer, ...overrides })
 
 export const records = (some: Partial<RecordSet>): RecordSet => ({ ...emptyRecordSet(), ...some })

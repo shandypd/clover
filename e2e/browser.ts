@@ -146,8 +146,6 @@ export class Phone {
       root
         .locator('summary, label.choice')
         .filter({ hasText: new RegExp(`^\\s*${escape(name)}\\s*$`) }),
-      // A button with a mark before its name, such as the Backup tab when a backup is due.
-      root.getByRole('button', { name: new RegExp(`^[A-Z][a-z]+ ${escape(name)}$`) }),
       // A row, named by its first line.
       root.getByRole('button', { name: new RegExp(`^${escape(name)}(?![a-z0-9])`) }),
     ]

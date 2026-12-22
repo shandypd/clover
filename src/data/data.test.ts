@@ -13,6 +13,7 @@ import {
   deleteRecurring,
   savePayment,
   saveRecurring,
+  saveSettings,
 } from './repository.ts'
 
 const PASSWORD = 'correct horse battery'
@@ -319,15 +320,53 @@ describe('adding a bill paid before', () => {
   })
 })
 
+describe('the default buffer', () => {
+  const stored = async (db: CloverDatabase) => (await readRecords(db)).settings
+  const change = async (db: CloverDatabase, buffer: number) =>
+    saveSettings(db, { buffer }, (await stored(db))[0]?.updatedAt)
+
+  it('is one record, however often it changes', async () => {
+    await change(laptop, 10)
+    await change(laptop, 20)
+    expect(await stored(laptop)).toMatchObject([{ id: 'settings', buffer: 20 }])
+  })
+
+  it.each([-1, 2.5, 101])('refuses %d percent, also for one bill', async (buffer) => {
+    await expect(change(laptop, buffer)).rejects.toThrow('whole number from 0 to 100')
+    await expect(saveRecurring(laptop, null, { ...carTax, buffer })).rejects.toThrow('0 to 100')
+    expect(await stored(laptop)).toEqual([])
+  })
+
+  it('is not overwritten from a form filled before another change', async () => {
+    await change(laptop, 10)
+    await expect(saveSettings(laptop, { buffer: 20 }, undefined)).rejects.toThrow(
+      'changed elsewhere',
+    )
+    expect(await stored(laptop)).toMatchObject([{ buffer: 10 }])
+  })
+
+  it('set on two devices, the newest wins on both', async () => {
+    await on('2026-12-16', () => change(laptop, 10))
+    await on('2026-12-17', () => change(phone, 20))
+    // Saved again without a change, it is no newer.
+    await change(laptop, 10)
+    await copy(laptop, phone)
+    await copy(phone, laptop)
+    expect(await stored(laptop)).toMatchObject([{ buffer: 20 }])
+    expect(await stored(phone)).toEqual(await stored(laptop))
+  })
+})
+
 describe('backup', () => {
   it('restores everything on an empty device, exactly', async () => {
     const id = await saveRecurring(laptop, null, carTax)
     await savePayment(laptop, null, carTaxPaid(id))
     const gone = await saveRecurring(laptop, null, { ...carTax, name: 'Gone' })
     await deleteRecurring(laptop, gone)
+    await saveSettings(laptop, { buffer: 10 }, undefined)
     for (const table of laptop.recordTables) expect(await table.count()).toBeGreaterThan(0)
     expect(await copy(laptop, phone)).toEqual({
-      added: 3,
+      added: 4,
       updated: 0,
       unchanged: 0,
       stillDeleted: 0,

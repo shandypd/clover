@@ -1,100 +1,55 @@
-/* The tab bar, with a pill behind the icon of the page shown */
+/* Page head */
 
-nav {
-  /* A layer of its own, so that a page that is moving stays behind it. */
-  view-transition-name: nav;
-  position: fixed;
-  inset: auto 0 0;
-  z-index: 1;
-  display: grid;
-  grid-template-columns: repeat(2, 1fr);
-  background: color-mix(in oklch, var(--card) 88%, transparent);
-  backdrop-filter: blur(16px);
-  border-top: 1px solid var(--line);
-  padding: 0.4rem 0 max(0.5rem, env(safe-area-inset-bottom));
+.page-head {
+  display: flex;
+  align-items: center;
+  gap: 0.25rem;
+  min-height: 2.75rem;
+  margin-bottom: 1rem;
 }
 
-.tab {
-  display: grid;
-  justify-items: center;
-  gap: 0.2rem;
-  min-height: 0;
-  padding: 0.1rem 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  color: var(--muted);
-  font-size: var(--text-label);
+.page-head h1 {
+  flex: 1;
 }
 
-.tab:active:not(:disabled) {
-  scale: 1;
+/* The outer icons are in line with the edges of the cards below. */
+.page-head .icon-button:last-child {
+  margin-right: -0.75rem;
 }
 
-.tab-icon {
+.back-button {
+  margin-left: -0.7rem;
+}
+
+.quiet-button {
   position: relative;
-  display: grid;
-  place-items: center;
-  width: 4rem;
-  height: 2rem;
-  border-radius: 999px;
-  transition:
-    background-color 0.25s var(--ease),
-    scale 0.25s var(--ease);
+  color: var(--muted);
 }
 
 /* A backup is due */
-.tab-icon .dot {
+.quiet-button .dot {
   position: absolute;
-  top: 0.2rem;
-  right: 1.1rem;
+  top: 0.5rem;
+  right: 0.5rem;
   width: 0.55rem;
   height: 0.55rem;
   border-radius: 50%;
   background: var(--danger);
 }
 
-.tab:active .tab-icon {
-  scale: 0.92;
+/* Rows that each open a setting. */
+.settings {
+  margin: 0 0 1.25rem;
+  padding-block: 0.25rem;
 }
 
-.tab[aria-current] {
-  color: var(--text);
-  font-weight: 600;
+.settings .row {
+  grid-template-columns: 1fr auto;
 }
 
-.tab[aria-current] .tab-icon {
-  background: var(--accent-soft);
-  color: var(--on-accent-soft);
-}
-
-/* Page head */
-
-.page-head {
-  display: grid;
-  gap: 0.75rem;
-  margin-bottom: 1rem;
-}
-
-.title-row {
-  display: flex;
-  align-items: center;
-  gap: 0.25rem;
-  min-height: 2.75rem;
-}
-
-.title-row h1 {
-  flex: 1;
-}
-
-.title-row .switch button {
-  padding-inline: 0.75rem;
-}
-
-/* Quiet, with its icon in line with the edge of the cards below. */
-.theme-button {
-  margin-right: -0.6rem;
-  color: var(--muted);
+/* The name of a part of a page, above its cards. */
+.page-part {
+  margin-bottom: 0.75rem;
 }
 
 .switch {

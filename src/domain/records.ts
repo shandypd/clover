@@ -28,6 +28,15 @@ const monthCount = z
   .min(1, 'Enter 1 month or more')
   .max(120, 'Enter 120 months or fewer')
 
+/** A buffer in whole percent. More than the price again can only be a typing mistake. */
+export const MOST_BUFFER = 100
+const bufferMessage = `Buffer: enter a whole number from 0 to ${MOST_BUFFER}`
+const bufferPercent = z
+  .number(bufferMessage)
+  .int(bufferMessage)
+  .min(0, bufferMessage)
+  .max(MOST_BUFFER, bufferMessage)
+
 const recordFields = {
   id: z.string().min(1).max(100),
   ownerId: z.string().min(1).max(100),
@@ -70,6 +79,8 @@ export const recurringSchema = z
     ),
     /** Nothing is due after this day. Null while it goes on. */
     endDate: day('Ends on').nullable(),
+    /** Its own buffer, where 0 is none. Null follows the default one in the settings. */
+    buffer: bufferPercent.nullable(),
   })
   .refine(
     ({ changes }) =>
@@ -101,19 +112,34 @@ export const paymentSchema = z.strictObject({
 
 export type Payment = z.infer<typeof paymentSchema>
 
+/** The one record of settings has the same id on every device, so that merging finds it. */
+export const SETTINGS_ID = 'settings'
+
+export const settingsSchema = z.strictObject({
+  ...recordFields,
+  id: z.literal(SETTINGS_ID),
+  /** The buffer of every bill without its own. */
+  buffer: bufferPercent,
+})
+
+export type Settings = z.infer<typeof settingsSchema>
+
 /** Everything the app stores. Backups use the same shape. */
 export const recordSetFields = {
   recurring: z.array(recurringSchema),
   payments: z.array(paymentSchema),
+  settings: z.array(settingsSchema),
 }
 
 export interface RecordSet {
   recurring: Recurring[]
   payments: Payment[]
+  /** Empty until a setting is changed, and one record after that. */
+  settings: Settings[]
 }
 
 export type TableName = keyof RecordSet
 export const TABLE_NAMES = Object.keys(recordSetFields) as TableName[]
 
 /** A record set with nothing in it. */
-export const emptyRecordSet = (): RecordSet => ({ recurring: [], payments: [] })
+export const emptyRecordSet = (): RecordSet => ({ recurring: [], payments: [], settings: [] })

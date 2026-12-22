@@ -1,13 +1,17 @@
+import type { Table } from 'dexie'
 import type { z } from 'zod'
 import { sameContent } from '../domain/merge.ts'
 import { isoDay } from '../domain/period.ts'
 import {
   SELF,
+  SETTINGS_ID,
   paymentSchema,
   recurringSchema,
+  settingsSchema,
   type Payment,
   type RecordSet,
   type Recurring,
+  type Settings,
   type TableName,
 } from '../domain/records.ts'
 import { monthOf } from '../domain/period.ts'
@@ -74,17 +78,25 @@ async function save<K extends TableName>(
     }
     if (seen !== undefined && seen !== existing?.updatedAt) throw changedError()
     await check(existing)
-    const edited = schema.parse({
-      ...draft,
-      ...storedFields(existing?.id ?? crypto.randomUUID(), existing),
-    })
-    // An untouched record keeps its edit time. Otherwise it would beat a real edit in a backup from another device.
-    if (existing && sameContent({ ...edited, updatedAt: existing.updatedAt }, existing)) {
-      return existing.id
-    }
-    await table.put(edited)
-    return edited.id
+    return put(table, schema, existing?.id ?? crypto.randomUUID(), draft, existing)
   })
+}
+
+/** Checks and stores a record, in the transaction it was read in. */
+async function put<T extends Stored>(
+  table: Table<T, string>,
+  schema: z.ZodType<T>,
+  id: string,
+  draft: Draft<T>,
+  existing: T | undefined,
+): Promise<string> {
+  const edited = schema.parse({ ...draft, ...storedFields(id, existing) })
+  // An untouched record keeps its edit time. Otherwise it would beat a real edit in a backup from another device.
+  if (existing && sameContent({ ...edited, updatedAt: existing.updatedAt }, existing)) {
+    return existing.id
+  }
+  await table.put(edited)
+  return edited.id
 }
 
 /** Marks the record as deleted, so that importing a backup carries the deletion to other devices. */
@@ -199,3 +211,16 @@ export const addPaidBill = (db: CloverDatabase, draft: RecurringDraft, lastPaid:
 
 /** Payments already made stay, so that a backup still has them. */
 export const deleteRecurring = (db: CloverDatabase, id: string) => remove(db, 'recurring', id)
+
+/** What is set for the whole app. `seen` is its edit time when the form was filled, if it was stored. */
+export const saveSettings = (
+  db: CloverDatabase,
+  draft: Draft<Settings>,
+  seen: number | undefined,
+) =>
+  db.transaction('rw', db.settings, async () => {
+    const table = db.table<Settings, string>('settings')
+    const existing = await table.get(SETTINGS_ID)
+    if (seen !== existing?.updatedAt) throw changedError()
+    return put(table, settingsSchema, SETTINGS_ID, draft, existing)
+  })

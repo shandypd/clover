@@ -8,7 +8,7 @@ import type { AppKind } from '../data/backup.ts'
 
 export const APP_KIND: AppKind = import.meta.env.MODE === 'dev' ? 'dev' : 'real'
 
-/** Tools for testing, at the end of the Backup page. Null in the real app. */
+/** Tools for testing, at the end of Settings. Null in the real app. */
 export const DevSection =
   import.meta.env.MODE === 'dev'
     ? lazy(async () => ({ default: (await import('./DevSection.tsx')).DevSection }))

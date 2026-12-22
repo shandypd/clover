@@ -33,6 +33,7 @@ deletion, and keeping a half-typed form over a reload.
 - It never tracks where the money is kept: no account and no balance, which the user did not want to
   keep up to date by hand.
 - Only what has happened is recorded, so a date after today is refused.
+- Bills is the one main page. Settings, with the default buffer and backups, is behind the gear.
 - Amounts cannot be hidden from someone nearby, since minimising the app does that.
 
 ### The Bills page
@@ -56,7 +57,12 @@ deletion, and keeping a half-typed form over a reload.
 - A new price never changes what past months asked. The rest is spread over the months left, so that the
   months add up to the price. Fixing a mistake corrects the past months too.
 - A price set by a payment is read from that payment, so correcting or deleting it corrects the price.
-- Paying more for a missed bill does not change its price unless chosen, as it may be a late fee.
+- Another amount in Pay, higher or lower, becomes the price of the next ones unless unticked, also for a
+  missed bill. Several missed ones paid together leave the price alone.
+- A buffer is a percentage on top of the price, in case a bill goes up. There is a default one in Settings,
+  and a bill can have its own or none. It counts as if it had always been there, so adding one raises the
+  target at once, and the months before are not caught up on in "Set aside this month".
+- The price, Missed and Pay show the real price. What was left of a buffer is not tracked or mentioned.
 - Correcting how many months a payment covers never replaces an amount typed in that edit.
 
 ### Data and backup
@@ -88,3 +94,6 @@ deletion, and keeping a half-typed form over a reload.
 - A long list of bills is not folded behind "Show all".
 - An amount too large to store says "enter whole rupiah" when it is whole.
 - "Set aside 600.000, usually 300.000" does not say why.
+- Percentages and prices of rows with Pay stand further left than those of rows without it.
+- "Paid. Next due today" shows on an unpaid bill when the app stayed open since its last payment.
+- In Edit bill, the figures at the top follow a changed buffer only once it is saved.

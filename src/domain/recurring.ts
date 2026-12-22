@@ -1,3 +1,4 @@
+import { bufferOf, withBuffer } from './buffer.ts'
 import { money, type Money } from './money.ts'
 import {
   isoDay,
@@ -296,7 +297,7 @@ export interface Saving {
   readonly share: Money
   /** What it adds to this month: its share while saving, and nothing once due or missed. */
   readonly monthly: Money
-  /** What should be saved for it by the end of this month. All of it once due or missed. */
+  /** What should be saved for it by the end of this month, with its buffer. All of it once due or missed. */
   readonly shouldHave: Money
 }
 
@@ -307,6 +308,8 @@ export interface Due {
   readonly price: Money
   /** How often it comes, as of this due date. */
   readonly everyMonths: number
+  /** The percentage saved on top of the price, or 0. */
+  readonly buffer: number
   /** Before today and not paid. */
   readonly overdue: boolean
   readonly saving: Saving
@@ -325,13 +328,15 @@ export interface SetAside {
  * What each month of a saving window asks. Each asks what is left of the price over the months left,
  * rounded up, so that the last ones take a little less and they add up to the price. Months that are
  * over keep what they asked, at the price of this due date as it was known then. From this month on
- * they ask for its price now, so that a change is still covered by then.
+ * they ask for its price now, so that a change is still covered by then. The buffer has no history: it
+ * counts in every month as it is now.
  */
 function asksOf(
   bill: Recurring,
   payments: readonly Payment[],
   due: Terms & { readonly date: string },
   window: { readonly from: number; readonly until: number },
+  buffer: number,
   thisMonth: number,
 ): number[] {
   const asks: number[] = []
@@ -339,8 +344,8 @@ function asksOf(
   for (let month = window.from; month <= window.until; month++) {
     const terms = month < thisMonth ? termsAt(bill, payments, due.date, month) : due
     // A price of another period, as after a bill went from yearly to monthly, for the same period.
-    const price = costOf(terms, due.everyMonths).amount
-    const ask = Math.max(0, Math.ceil((price - asked) / (window.until - month + 1)))
+    const { amount: whole } = withBuffer(costOf(terms, due.everyMonths), buffer)
+    const ask = Math.max(0, Math.ceil((whole - asked) / (window.until - month + 1)))
     asks.push(ask)
     asked += ask
   }
@@ -353,18 +358,20 @@ function savingFor(
   payments: readonly Payment[],
   due: string,
   start: number,
+  buffer: number,
   today: string,
 ): Saving {
   const terms = termsAt(bill, payments, due)
   const from = Math.max(start, monthOf(due) - terms.everyMonths)
   const until = Math.max(from, monthOf(due) - 1)
   const month = monthOf(today)
-  const asks = asksOf(bill, payments, { ...terms, date: due }, { from, until }, month)
+  const asks = asksOf(bill, payments, { ...terms, date: due }, { from, until }, buffer, month)
+  const whole = withBuffer(terms.amount, buffer)
   const window = { from: periodRange(monthAt(from)).first, until: periodRange(monthAt(until)).last }
   // Due this month or missed: needed in full now, and nothing more is set aside for it.
   if (monthOf(due) <= month || due < today) {
     const share = money(asks.at(-1) ?? 0)
-    return { ...window, share, monthly: money(0), shouldHave: terms.amount }
+    return { ...window, share, monthly: money(0), shouldHave: whole }
   }
   const saving = from <= month
   const share = money(asks[saving ? month - from : 0] ?? 0)
@@ -374,7 +381,7 @@ function savingFor(
     share,
     monthly: saving ? share : money(0),
     // A price lowered since may need less than the months before it asked.
-    shouldHave: money(Math.min(terms.amount.amount, asked)),
+    shouldHave: money(Math.min(whole.amount, asked)),
   }
 }
 
@@ -399,12 +406,13 @@ export function setAside(records: RecordSet, today: string): SetAside {
   for (const bill of records.recurring) {
     if (bill.deletedAt !== null) continue
     const payments = paymentsOf(bill, records.payments)
+    const buffer = bufferOf(bill, records.settings)
     let due = unpaidFrom(bill, payments, bill.firstDue)
     let start = savesFrom(bill, payments)
     while (bill.endDate === null || due <= bill.endDate) {
-      const saving = savingFor(bill, payments, due, start, today)
+      const saving = savingFor(bill, payments, due, start, buffer, today)
       const { amount: price, everyMonths } = termsAt(bill, payments, due)
-      dues.push({ bill, due, price, everyMonths, overdue: due < today, saving })
+      dues.push({ bill, due, price, everyMonths, buffer, overdue: due < today, saving })
       if (due > last) break
       // The next one saves as if this one were paid on time, so that paying it changes nothing.
       start = monthOf(due)

@@ -1,3 +1,4 @@
+import { withBuffer } from './buffer.ts'
 import { money, type Money } from './money.ts'
 import { monthOf, periodRange, periodOf } from './period.ts'
 import { perMonth, type Due } from './recurring.ts'
@@ -46,7 +47,10 @@ function noteOf(row: Due, ofBill: readonly Due[], today: string): RowNote | null
   }
   // A monthly bill's price says it. Another one asking all of it was added late, and says more.
   if (ask === row.price.amount && ahead.everyMonths === 1) return null
-  const usual = perMonth({ amount: ahead.price, everyMonths: ahead.everyMonths })
+  const usual = perMonth({
+    amount: withBuffer(ahead.price, ahead.buffer),
+    everyMonths: ahead.everyMonths,
+  })
   // The months of a year do not all round alike.
   const onPace = Math.abs(ask - usual.amount) <= 1
   return { kind: 'ask', ask: money(ask, row.price.currency), usual: onPace ? null : usual }

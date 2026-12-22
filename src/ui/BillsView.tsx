@@ -2,6 +2,7 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Repeat } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { db, readRecords } from '../data/db.ts'
+import { defaultBuffer } from '../domain/buffer.ts'
 import { rowsOf, type Row, type RowNote } from '../domain/dueRows.ts'
 import { missedOf, toPay, type ToPay } from '../domain/missed.ts'
 import { formatDigits } from '../domain/money.ts'
@@ -13,7 +14,6 @@ import { dueDay, endText, oftenLabel, periodShort, unbroken } from './format.ts'
 import { ListText } from './ListText.tsx'
 import { MissedCard } from './MissedCard.tsx'
 import { whenFound } from './motion.ts'
-import { PageTitle } from './PageHead.tsx'
 import { AddToList, Empty, Loading } from './PageStates.tsx'
 import { PayForm } from './PayForm.tsx'
 import { RecurringForm } from './RecurringForm.tsx'
@@ -64,10 +64,10 @@ export function BillsView({ today }: { today: string }) {
   }
   const rows = rowsOf(plan.dues, today)
   const missed = missedOf(plan.dues)
+  const widest = longest(rows.filter(({ due }) => due.buffer > 0))
 
   return (
     <>
-      <PageTitle title="Bills" />
       {shown.size + ended.length === 0 ? (
         <Empty icon={Repeat} action={{ label: 'Add a bill', onClick: add }}>
           Add what you pay again and again, such as subscriptions or car tax, to see what to set
@@ -87,6 +87,7 @@ export function BillsView({ today }: { today: string }) {
                   <DueRow
                     key={row.due.bill.id}
                     {...row}
+                    widest={widest}
                     // While more of it is missed, its row above says so.
                     paid={
                       missed.some(({ bill }) => bill.id === row.due.bill.id)
@@ -130,6 +131,7 @@ export function BillsView({ today }: { today: string }) {
           bill={open.bill}
           payments={records.payments}
           dues={duesOf(open.bill)}
+          defaultBuffer={defaultBuffer(records.settings)}
           today={today}
           onPay={() => open.bill && pay(open.bill)}
           onPayment={(payment) => setOpen({ kind: 'payment', payment })}
@@ -153,11 +155,27 @@ export function BillsView({ today }: { today: string }) {
   )
 }
 
+/** As long as 10.000.000. A longer one would leave the other rows too little room for their names. */
+const LINED_UP = 10
+
+/** The longest price among some rows, as it is shown, to line up the others with. */
+const longest = (rows: readonly Row[]) =>
+  rows
+    .map(({ due }) => formatDigits(due.price))
+    .filter((price) => price.length <= LINED_UP)
+    .reduce((most, price) => (price.length > most.length ? price : most), '')
+
 function DueRow(
-  props: Row & { paid: Payment | null; today: string; onEdit: () => void; onPay: () => void },
+  props: Row & {
+    widest: string
+    paid: Payment | null
+    today: string
+    onEdit: () => void
+    onPay: () => void
+  },
 ) {
   const { due, payable, note, paid, today } = props
-  const { bill, price, everyMonths } = due
+  const { bill, price, buffer, everyMonths } = due
   const day = unbroken(due.due === today ? 'today' : dueDay(due.due, today))
   return (
     <BillRow
@@ -165,6 +183,8 @@ function DueRow(
       name={bill.name}
       detail={paid ? `Paid. Next due ${day}` : `Due ${day}`}
       figure={price}
+      buffer={buffer}
+      widest={props.widest}
       often={oftenLabel(everyMonths).toLowerCase()}
       note={note && noteText(note, today)}
       onEdit={props.onEdit}

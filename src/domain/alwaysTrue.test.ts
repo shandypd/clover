@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { bill, deleted, payment } from '../testData.ts'
+import { bill, deleted, payment, settings } from '../testData.ts'
+import { withBuffer } from './buffer.ts'
 import { rowsOf } from './dueRows.ts'
 import { incomingWins, type Mergeable } from './merge.ts'
 import { missedOf, toPay } from './missed.ts'
@@ -13,6 +14,7 @@ import {
   setAside,
   termsAt,
   usualCost,
+  type Due,
   withNext,
   withTerms,
 } from './recurring.ts'
@@ -53,7 +55,10 @@ function dayIn(random: Random, from = '2025-11-01'): string {
   return date < from ? from : date > TODAY ? TODAY : date
 }
 
-/** Bills that start, end, change and are deleted at any time, each paid now and then. */
+/**
+ * Bills that start, end, change and are deleted at any time, each paid now and then. Some have a
+ * buffer of their own, or none, and the rest the default one when there is one.
+ */
 function anyHistory(random: Random, prefix = ''): RecordSet {
   const amount = () => money(1 + random(5_000_000))
   const chance = (percent: number) => random(100) < percent
@@ -65,7 +70,14 @@ function anyHistory(random: Random, prefix = ''): RecordSet {
     const terms = { amount: amount(), everyMonths: pick([1, 1, 2, 3, 12]) }
     const firstDue = dayIn(random)
     const endDate = chance(20) ? dayIn(random, firstDue) : null
-    return bill(`${prefix}r${index}`, { ...terms, firstDue, endDate, ...added(), ...gone() })
+    return bill(`${prefix}r${index}`, {
+      ...terms,
+      buffer: pick([null, null, 0, 7]),
+      firstDue,
+      endDate,
+      ...added(),
+      ...gone(),
+    })
   })
   const payments: Payment[] = []
   for (const one of bills) {
@@ -82,7 +94,7 @@ function anyHistory(random: Random, prefix = ''): RecordSet {
       payments.push(payment(`${one.id} ${count}`, { ...fields, ...added(), ...gone() }))
     }
   }
-  return { recurring: bills, payments }
+  return { recurring: bills, payments, settings: chance(50) ? [settings(10)] : [] }
 }
 
 /** The same history, with the price of some bills changed or corrected on days up to today. */
@@ -118,6 +130,9 @@ const inEvery = (check: (all: RecordSet, random: Random) => void) => () => {
 
 const sum = (list: readonly { amount: number }[]) =>
   list.reduce((total, { amount }) => total + amount, 0)
+
+/** What is saved for a due date: its price with its buffer. */
+const whole = ({ price, buffer }: Due) => withBuffer(price, buffer)
 
 describe('any history', () => {
   it(
@@ -155,6 +170,7 @@ describe('any history', () => {
       const both = {
         recurring: [...history.recurring, ...more.recurring],
         payments: [...history.payments, ...more.payments],
+        settings: history.settings,
       }
       const plan = setAside(withPriceChanges(both, random), TODAY)
       const { named, others } = biggestAsks(plan.dues)
@@ -195,18 +211,19 @@ describe('any history', () => {
     inEvery((history, random) => {
       const all = withPriceChanges(history, random)
       const plan = setAside(all, TODAY)
-      expect(plan.shouldHave.amount).toBeLessThanOrEqual(sum(plan.dues.map(({ price }) => price)))
+      expect(plan.shouldHave.amount).toBeLessThanOrEqual(sum(plan.dues.map(whole)))
       expect(plan.shouldHave.amount).toBe(sum(plan.dues.map(({ saving }) => saving.shouldHave)))
-      for (const { bill: one, due, price, saving } of plan.dues) {
+      for (const each of plan.dues) {
+        const { bill: one, due, saving } = each
         if (due <= MONTH_END) {
-          expect(saving.shouldHave, due).toEqual(price)
+          expect(saving.shouldHave, due).toEqual(whole(each))
           expect(saving.monthly, due).toEqual(money(0))
           continue
         }
         // By the end of its last month, the months have asked for the whole price.
         const then = setAside(all, saving.until).dues
         const same = then.find((other) => other.bill.id === one.id && other.due === due)
-        expect(same?.saving.shouldHave, due).toEqual(price)
+        expect(same?.saving.shouldHave, due).toEqual(whole(each))
       }
     }),
   )
@@ -216,7 +233,8 @@ describe('any history', () => {
     inEvery((history, random) => {
       const all = withPriceChanges(history, random)
       const plan = setAside(all, TODAY)
-      for (const { bill: one, due, price, saving } of plan.dues) {
+      for (const each of plan.dues) {
+        const { bill: one, due, saving } = each
         if (due <= MONTH_END) continue
         if (one.changes.length > 0 || all.payments.some((paid) => paid.setsPrice)) changed++
         let had = saving.shouldHave.amount
@@ -228,7 +246,7 @@ describe('any history', () => {
           had += then?.monthly.amount ?? 0
           expect(then?.shouldHave.amount, `${one.id} ${due} on ${last}`).toBe(had)
         }
-        expect(had, `${one.id} ${due}`).toBe(price.amount)
+        expect(had, `${one.id} ${due}`).toBe(whole(each).amount)
       }
     })()
     // The histories do have what this is about.
@@ -239,9 +257,10 @@ describe('any history', () => {
     'keeps what the months that are over asked when the price changes',
     inEvery((history, random) => {
       const all = withPriceChanges(history, random)
-      for (const { bill: one, due, price, saving } of setAside(all, TODAY).dues) {
+      for (const each of setAside(all, TODAY).dues) {
+        const { bill: one, due, buffer, saving } = each
         // Once there is enough, how much more was asked does not show.
-        if (due <= MONTH_END || saving.shouldHave.amount === price.amount) continue
+        if (due <= MONTH_END || saving.shouldHave.amount === whole(each).amount) continue
         const terms = { ...termsAt(one, all.payments, due), amount: money(1 + random(5_000_000)) }
         const next = nextDue(one, all.payments)
         const edited = withNext(one, all.payments, next, next, terms, 'new', TODAY)
@@ -251,7 +270,10 @@ describe('any history', () => {
         )
         if (!after) throw new Error(`${one.id} ${due} is gone`)
         const before = saving.shouldHave.amount - saving.monthly.amount
-        const asked = Math.min(terms.amount.amount, before + after.saving.monthly.amount)
+        const asked = Math.min(
+          withBuffer(terms.amount, buffer).amount,
+          before + after.saving.monthly.amount,
+        )
         expect(after.saving.shouldHave.amount, `${one.id} ${due}`).toBe(asked)
       }
     }),
@@ -285,7 +307,8 @@ describe('any history', () => {
     inEvery((history, random) => {
       const all = withPriceChanges(history, random)
       const before = setAside(all, TODAY)
-      for (const { bill: one, due, price, everyMonths, overdue } of before.dues) {
+      for (const each of before.dues) {
+        const { bill: one, due, price, everyMonths, overdue } = each
         if (!overdue || due !== nextDue(one, all.payments)) continue
         const paid = payment(`${one.id} late`, {
           date: TODAY,
@@ -299,7 +322,7 @@ describe('any history', () => {
         const after = setAside({ ...all, payments: [...all.payments, paid] }, TODAY)
         expect(after.monthly, `${one.id} ${due}`).toEqual(before.monthly)
         // What was paid is no longer needed, and nothing else changes.
-        expect(after.shouldHave.amount).toBe(before.shouldHave.amount - price.amount)
+        expect(after.shouldHave.amount).toBe(before.shouldHave.amount - whole(each).amount)
       }
     }),
   )
@@ -308,11 +331,11 @@ describe('any history', () => {
     'adds up what was missed, what is due this month and the shares to what to have',
     inEvery((history, random) => {
       const { dues, shouldHave } = setAside(withPriceChanges(history, random), TODAY)
-      const missed = sum(missedOf(dues).map(({ owed }) => owed))
+      const missed = sum(missedOf(dues).flatMap((one) => one.dues.map(whole)))
       const thisMonth = dues.filter(({ due }) => due >= TODAY && due <= MONTH_END)
       const later = dues.filter(({ due }) => due > MONTH_END)
       const shares = sum(later.map(({ saving }) => saving.shouldHave))
-      expect(missed + sum(thisMonth.map(({ price }) => price)) + shares).toBe(shouldHave.amount)
+      expect(missed + sum(thisMonth.map(whole)) + shares).toBe(shouldHave.amount)
     }),
   )
 
@@ -340,7 +363,9 @@ describe('any history', () => {
         })
         const after = setAside({ ...all, payments: [...all.payments, paid] }, TODAY)
         expect(after.monthly, one.id).toEqual(before.monthly)
-        expect(after.shouldHave.amount, one.id).toBe(before.shouldHave.amount - owed.amount)
+        expect(after.shouldHave.amount, one.id).toBe(
+          before.shouldHave.amount - sum(dues.map(whole)),
+        )
         expect(missedOf(after.dues).some(({ bill: other }) => other.id === one.id)).toBe(false)
       }
     })()
@@ -354,6 +379,7 @@ describe('any history', () => {
       const reversed = {
         recurring: [...all.recurring].reverse(),
         payments: [...all.payments].reverse(),
+        settings: all.settings,
       }
       const figures = (records: RecordSet) => {
         const { monthly, shouldHave, dues } = setAside(records, TODAY)

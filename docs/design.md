@@ -20,8 +20,8 @@ or finish. These come up most, so they win when a screen cannot serve everything
 - Show what most people need now, and put the rest one tap away. A tap must be visible to be found:
   no hidden gestures, and no feature that only a menu mentions. A gesture that every phone has, such as
   swiping a sheet away, works too, beside a button that does the same.
-- Bills is the one main page. A new feature joins it, or goes one tap away. Another page needs a very
-  good reason.
+- Bills is the one main page, with no tab bar. What is rarely needed, such as Backup, is in Settings, behind
+  the gear. A new feature joins Bills, or goes one tap away. Another page needs a very good reason.
 - Main actions sit in the lower half, where the thumb is, and never cover a figure.
 - Fields and main buttons are 48px high, and anything else to tap at least 44px.
 - What was just saved is in sight, without scrolling.
@@ -80,8 +80,7 @@ Plain, short and kind. Use the words a person would say to a friend.
 - **Encourage, with facts.** "Car tax paid, next one in June 2027" is good news in itself. No points, streaks or
   exclamation marks, and no praise for something that did not happen.
 - **One thing, one name.** A figure has the same name everywhere, and two that stand together say how they
-  differ: "Set aside this month" and "Target, this month included". The same time is said the same way,
-  never once as "this month" and once as a date.
+  differ: "Set aside this month" and "Target". The same time is said the same way, never once as "this month" and once as a date.
 - **Never guilt.** A missed bill says what is due and when, not that it was wrong.
 
 ## Before calling a design done

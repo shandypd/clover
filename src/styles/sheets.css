@@ -187,6 +187,11 @@ fieldset {
   font-weight: 600;
 }
 
+/* The buttons below lie over the form, so a field that takes the cursor stops above them. */
+.above-save {
+  scroll-margin-bottom: 7rem;
+}
+
 /* Always in reach at the foot of a form, however long it is. */
 .actions {
   position: sticky;

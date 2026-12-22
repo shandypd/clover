@@ -3,7 +3,7 @@ import { flushSync } from 'react-dom'
 /** The longest the screen waits for a page's data before it moves on anyway. */
 const MAX_WAIT_MS = 250
 
-export const isLoaded = () => !document.querySelector('.loading')
+const isLoaded = () => !document.querySelector('.loading')
 
 /** Resolves once no page shows "Loading…", so the animation shows the page itself. */
 function loaded(): Promise<void> {

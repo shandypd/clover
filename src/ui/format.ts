@@ -32,7 +32,10 @@ export const missedText = (count: number, oldest: string, today: string) =>
 
 /** The two figures of a month, in the same words wherever they show. */
 export const THIS_MONTH = 'Set aside this month'
-export const TARGET = 'Target, this month included'
+export const TARGET = 'Target'
+
+/** A buffer on its own, such as in the settings. */
+export const percentText = (percent: number) => (percent === 0 ? 'None' : `${percent}%`)
 
 /** When a bill ends, or ended. Nothing is due after that day. */
 export const endText = (endDate: string, today: string) =>

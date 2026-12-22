@@ -50,6 +50,7 @@ export function sampleData(size: SampleSize, today: string): RecordSet {
     everyMonths,
     changes: [],
     endDate: null,
+    buffer: null,
   })
   records.recurring.push(
     bill('Rent', 2_500_000, 1, dayIn(firstMonth, 5)),

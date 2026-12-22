@@ -13,9 +13,10 @@ import type { Payment, Recurring } from '../domain/records.ts'
 import { countsFrom, nextDue, termsAt, withNext, type Due } from '../domain/recurring.ts'
 import { AmountInput, DateField, Errors, Field, Switch } from './fields.tsx'
 import { DialogActions, Modal } from './Modal.tsx'
-import { FormError, amountText, readAmount, text } from './formInput.ts'
+import { FormError, amountText, readAmount, readBuffer, text } from './formInput.ts'
 import { dueDay, fitted, oftenLabel, periodShort, TARGET, THIS_MONTH } from './format.ts'
 import { ListText } from './ListText.tsx'
+import { BufferField } from './recurringFields.tsx'
 import { useSaving } from './useSaving.ts'
 
 const OFTEN: readonly number[] = [1, 2, 3, 6, 12]
@@ -31,6 +32,8 @@ export function RecurringForm(props: {
   payments: readonly Payment[]
   /** What is unpaid of it, to show what should be saved. */
   dues: readonly Due[]
+  /** The buffer it has without its own. */
+  defaultBuffer: number
   today: string
   /** Pays what was missed, or the next one before it is due. */
   onPay: () => void
@@ -86,6 +89,7 @@ export function RecurringForm(props: {
           amount: priced.amount,
           everyMonths: priced.everyMonths,
           changes,
+          buffer: readBuffer(form),
         }
       } else {
         draft = {
@@ -95,6 +99,7 @@ export function RecurringForm(props: {
           amount: price,
           everyMonths,
           changes: [],
+          buffer: null,
         }
       }
       const id =
@@ -206,6 +211,7 @@ export function RecurringForm(props: {
             value={bill.endDate ?? ''}
           />
         )}
+        {bill && <BufferField buffer={bill.buffer} byDefault={props.defaultBuffer} price={typed} />}
         {props.dues.length > 0 && (
           <button
             type="button"

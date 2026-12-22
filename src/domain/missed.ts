@@ -101,7 +101,9 @@ export function countsToCorrect(
 ): number[] {
   const counts = countsCovered(bill, payments, payment)
   let months = payment.months
-  for (const one of setAside({ recurring: [bill], payments: [...payments] }, today).dues) {
+  // Only the due dates count here, which no setting changes.
+  const alone = { recurring: [bill], payments: [...payments], settings: [] }
+  for (const one of setAside(alone, today).dues) {
     const follows = monthOf(one.due) === monthOf(payment.due) + months
     if (!one.overdue || !follows || months + one.everyMonths > MOST_MONTHS) continue
     months += one.everyMonths

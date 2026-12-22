@@ -13,10 +13,10 @@ async function phoneWithBills() {
   return phone
 }
 
-it('going back: from Backup it returns to Bills, also after a reload, and then leaves', async () => {
+it('going back: from Settings it returns to Bills, also after a reload, and then leaves', async () => {
   const phone = await newPhone()
   await addBill(phone, 'Rent', '1500000', '2027-01-15')
-  await phone.tap('Backup')
+  await phone.tap('Settings')
   await phone.see('Export')
   await phone.reload()
   await phone.see('Export')
@@ -35,22 +35,22 @@ it('the end of a list: nothing covers it', async () => {
   expect(await phone.inSight('Add a bill')).toBe(true)
 })
 
-it('a hasty thumb: two taps on a tab move once, and never leave the app', async () => {
+it('a hasty thumb: two taps on the way to a page move once, and never leave the app', async () => {
   const phone = await newPhone()
   // Faster than the page is drawn, as on a slow phone.
-  const tapTwice = (tab: string) =>
+  const tapTwice = (name: string) =>
     phone.read(`(() => {
-      const button = [...document.querySelectorAll('nav button')].find((one) => one.innerText.trim() === '${tab}')
+      const button = [...document.querySelectorAll('button')].find((one) => one.ariaLabel?.startsWith('${name}'))
       button.click()
       button.click()
     })()`)
-  await tapTwice('Backup')
+  await tapTwice('Settings')
   await phone.see('Export')
   await phone.back()
   await phone.see('Add what you pay again and again')
-  await phone.tap('Backup')
+  await phone.tap('Settings')
   await phone.see('Export')
-  await tapTwice('Bills')
+  await tapTwice('Back to Bills')
   await phone.see('Add what you pay again and again')
   expect(await phone.read<string>('location.href')).toBe(`${appUrl()}/`)
 })
@@ -67,14 +67,17 @@ it('a hasty thumb: a second tap on Save does nothing more', async () => {
   expect((await phone.text()).match(/Rent/g)).toHaveLength(1)
 })
 
-it('returning to Bills: the page is where it was left', async () => {
+it('moving between pages: each opens at its top', async () => {
   const phone = await phoneWithBills()
-  await phone.read(`window.scrollTo(0, 150)`)
-  expect(await phone.read<number>('Math.round(window.scrollY)')).toBe(150)
-  await phone.tap('Backup')
+  const scrolled = () => phone.read<number>('Math.round(window.scrollY)')
+  await phone.tap('Settings')
   await phone.see('Export')
+  await phone.settled()
+  expect(await scrolled()).toBe(0)
+  await phone.toEnd()
+  expect(await scrolled()).toBeGreaterThan(0)
   await phone.back()
   await phone.see('Coming up')
   await phone.settled()
-  expect(await phone.read<number>('Math.round(window.scrollY)')).toBe(150)
+  expect(await scrolled()).toBe(0)
 })

@@ -1,8 +1,9 @@
-import { Moon, Sun } from 'lucide-react'
+import { ArrowLeft, Moon, Settings, Sun } from 'lucide-react'
 import { animate } from './motion.ts'
 import { useTheme } from './theme.ts'
+import type { View } from './usePlace.ts'
 
-/** Switches between light and dark. The same corner of every page. */
+/** Switches between light and dark. At the top of every page. */
 function ThemeButton() {
   const [theme, choose] = useTheme()
   const dark = theme === 'dark'
@@ -10,7 +11,7 @@ function ThemeButton() {
   return (
     <button
       type="button"
-      className="icon-button theme-button"
+      className="icon-button quiet-button"
       aria-label={dark ? 'Switch to light theme' : 'Switch to dark theme'}
       onClick={() => animate(() => choose(dark ? 'light' : 'dark'))}
     >
@@ -19,14 +20,39 @@ function ThemeButton() {
   )
 }
 
-/** The head of a page. */
-export function PageTitle({ title }: { title: string }) {
+/** The head of a page. Bills leads to Settings, which leads back. */
+export function PageHead(props: {
+  view: View
+  /** Marks the way to Settings, where backups are made. */
+  backupDue: boolean
+  onGo: (view: View) => void
+}) {
+  const { view, backupDue, onGo } = props
   return (
     <div className="page-head">
-      <div className="title-row">
-        <h1>{title}</h1>
-        <ThemeButton />
-      </div>
+      {view === 'settings' && (
+        <button
+          type="button"
+          className="icon-button back-button"
+          aria-label="Back to Bills"
+          onClick={() => onGo('bills')}
+        >
+          <ArrowLeft size={22} aria-hidden="true" />
+        </button>
+      )}
+      <h1>{view === 'bills' ? 'Bills' : 'Settings'}</h1>
+      <ThemeButton />
+      {view === 'bills' && (
+        <button
+          type="button"
+          className="icon-button quiet-button"
+          aria-label={backupDue ? 'Settings, a backup is due' : 'Settings'}
+          onClick={() => onGo('settings')}
+        >
+          <Settings size={20} aria-hidden="true" />
+          {backupDue && <span className="dot" />}
+        </button>
+      )}
     </div>
   )
 }

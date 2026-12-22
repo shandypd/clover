@@ -5,7 +5,7 @@ import { dragToClose } from './dragToClose.ts'
 /** Long enough for the second of two quick taps, and too short to notice. */
 const STRAY_TAP_MS = 350
 
-/** A second tap on Save would otherwise land on what is there by then, such as the tab bar. */
+/** A second tap on Save would otherwise land on what is there by then, such as another bill. */
 function ignoreTaps() {
   const stop = (event: Event) => {
     event.preventDefault()

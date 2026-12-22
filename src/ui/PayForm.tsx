@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from 'react'
 import { db } from '../data/db.ts'
 import { deletePayment, savePayment } from '../data/repository.ts'
+import { bufferOf, withBuffer } from '../domain/buffer.ts'
 import {
   countsCovered,
   countsToCorrect,
@@ -60,10 +61,9 @@ export function PayForm(props: {
   const longer = several && catchUp.length === 0
   const newPrice = !several && amount !== null && amount.amount !== terms.amount.amount
   const asksToKeep = longer || newPrice
-  // A higher price is likely here to stay, but on a missed bill it may be a late fee. Paying for
-  // longer is a choice to make each time.
-  const dearer = newPrice && amount.amount > terms.amount.amount
-  const keep = asksToKeep && (chosen ?? (dearer && catchUp.length === 0))
+  // Another price is likely here to stay. Paying for longer is a choice to make each time.
+  const keep = asksToKeep && (chosen ?? newPrice)
+  const buffer = bill ? bufferOf(bill, records.settings) : 0
   const cheaper = several && amount ? usual.amount - amount.amount : 0
   const caughtUp = catchUp.filter((count) => count <= months)
   const missed = caughtUp.length
@@ -152,8 +152,10 @@ export function PayForm(props: {
             </span>
             {longer && (
               <small>
-                {formatDigits(perMonth({ amount, everyMonths: months }))} a month. Otherwise saving
-                pauses.
+                {formatDigits(
+                  perMonth({ amount: withBuffer(amount, buffer), everyMonths: months }),
+                )}{' '}
+                a month. Otherwise saving pauses.
               </small>
             )}
           </label>

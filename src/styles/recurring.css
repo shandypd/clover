@@ -32,10 +32,47 @@
   min-width: 0;
 }
 
+/* A buffer takes some of the room of the name, so that it fits beside Pay too. */
+.bills .row:has(.with-buffer) > :first-child {
+  flex-basis: 5rem;
+}
+
+/* The percentages of a list stand in one column, before the prices. Each price takes the room of the
+   widest one, which is there unseen. In large text, the percentage goes above the price. */
+.with-buffer {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  align-items: baseline;
+  column-gap: 0.625rem;
+}
+
+.buffer {
+  color: var(--accent);
+  font-size: var(--text-detail);
+  font-weight: 500;
+}
+
+.lined-up {
+  display: grid;
+  justify-items: end;
+}
+
+.lined-up::before {
+  content: attr(data-widest);
+  height: 0;
+  visibility: hidden;
+}
+
 /* It gets smaller when a line of its own is still too narrow. --length is its number of characters. */
 .bills .row > .amount {
   margin-left: auto;
   font-size: min(var(--text-body), calc(100cqi / (var(--length) * 0.66)));
+}
+
+/* How often it comes may break in large text, unlike the price above it. */
+.bills .amount small {
+  white-space: normal;
 }
 
 .bills .list-name-head {

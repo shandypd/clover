@@ -1,5 +1,6 @@
 import { ZodError } from 'zod'
 import { formatDigits, parseRupiah, type Money } from '../domain/money.ts'
+import { MOST_BUFFER } from '../domain/records.ts'
 
 /** A mistake in what was typed, explained in the user's words. */
 export class FormError extends Error {}
@@ -36,3 +37,32 @@ export function readAmount(form: FormData, name: string, label: string): Money |
 
 /** An amount for filling an input, or nothing. */
 export const amountText = (amount: Money | undefined) => (amount ? formatDigits(amount) : '')
+
+/** Whole percent, also typed as "10%". Null for anything else, such as "2,5", instead of guessing. */
+export function parsePercent(input: string): number | null {
+  const digits = /^(\d+)\s*%?$/.exec(input.trim())?.[1]
+  const percent = Number(digits)
+  return digits && percent <= MOST_BUFFER ? percent : null
+}
+
+/** Null when the field is empty. */
+export function readPercent(form: FormData, name: string): number | null {
+  const typed = text(form, name)
+  if (!typed) return null
+  const percent = parsePercent(typed)
+  if (percent === null) {
+    throw new FormError(`Percent: enter a whole number from 0 to ${MOST_BUFFER}`)
+  }
+  return percent
+}
+
+/** The buffer of a bill, from BufferField. Null follows the default one. */
+export function readBuffer(form: FormData): number | null {
+  const kind = text(form, 'bufferKind')
+  if (kind === 'default') return null
+  if (kind === 'none') return 0
+  const own = readPercent(form, 'buffer')
+  // A space passes for something typed in the browser's own check.
+  if (own === null) throw new FormError('Enter: Percent on top of the price')
+  return own
+}

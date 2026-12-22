@@ -1,10 +1,11 @@
 import { Dexie, type EntityTable } from 'dexie'
 import { TABLE_NAMES } from '../domain/records.ts'
-import type { Payment, RecordSet, Recurring } from '../domain/records.ts'
+import type { Payment, RecordSet, Recurring, Settings } from '../domain/records.ts'
 
 export class CloverDatabase extends Dexie {
   recurring!: EntityTable<Recurring, 'id'>
   payments!: EntityTable<Payment, 'id'>
+  settings!: EntityTable<Settings, 'id'>
 
   constructor(name = 'clover') {
     super(name)
@@ -12,6 +13,7 @@ export class CloverDatabase extends Dexie {
     this.version(1).stores({
       recurring: 'id',
       payments: 'id, date',
+      settings: 'id',
     })
   }
 
@@ -25,6 +27,7 @@ export class CloverDatabase extends Dexie {
 export const readRecords = async (db: CloverDatabase): Promise<RecordSet> => ({
   recurring: await db.recurring.toArray(),
   payments: await db.payments.toArray(),
+  settings: await db.settings.toArray(),
 })
 
 export const db = new CloverDatabase()
