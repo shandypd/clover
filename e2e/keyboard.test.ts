@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { addBill, newPhone } from './moments.ts'
+import { addBill, newPhone, openPay } from './moments.ts'
 import type { Phone } from './browser.ts'
 
 /** The keyboard opens only when a field is tapped. */
@@ -20,7 +20,7 @@ it('a new bill: the cursor waits for a tap on a field', async () => {
 it('paying a bill: the amount is filled in, and the cursor waits for a tap', async () => {
   const phone = await newPhone()
   await addBill(phone, 'Rent', '1500000', '2026-12-20')
-  await phone.tap('Pay Rent')
+  await openPay(phone, 'Rent')
   expect(await phone.value('Amount')).toBe('1.500.000')
   expect(await typing(phone)).toBe(false)
 })

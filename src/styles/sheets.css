@@ -19,6 +19,36 @@ dialog {
     overlay 0.4s allow-discrete;
 }
 
+/* Holds still while its tabs differ in length, with Save at its foot. */
+dialog.tall[open] {
+  display: flex;
+  flex-direction: column;
+  height: 94dvh;
+}
+
+dialog.tall::before,
+dialog.tall > * {
+  flex: none;
+}
+
+dialog.tall > form {
+  display: flex;
+  flex: 1 0 auto;
+  flex-direction: column;
+}
+
+dialog.tall > form > .actions {
+  margin-top: auto;
+}
+
+dialog > .switch {
+  margin-block: 0.75rem;
+}
+
+dialog > .switch + .quiet {
+  margin-block: 0 0.75rem;
+}
+
 /* A handle at the top, the sign of a sheet */
 dialog::before {
   content: '';
@@ -220,6 +250,25 @@ fieldset {
   dialog {
     max-height: 100dvh;
     padding-top: 0.5rem;
+  }
+
+  dialog.tall[open] {
+    height: 100dvh;
+  }
+
+  /* The tabs take room too, so the rest moves closer together. */
+  dialog.tall > .switch,
+  dialog.tall > .switch + .quiet {
+    margin-block: 0.375rem;
+  }
+
+  dialog.tall > form {
+    gap: 0.5rem;
+  }
+
+  /* When it is due was read before typing. What typing brings up needs the room. */
+  dialog.tall:has(input:focus) > .quiet {
+    display: none;
   }
 
   dialog::before {

@@ -1,5 +1,5 @@
 import { expect, it } from 'vitest'
-import { addBill, newPhone } from './moments.ts'
+import { addBill, newPhone, openPay } from './moments.ts'
 
 /** Pulling a sheet down, with a real finger. Moments from real use, on the built app. */
 
@@ -59,7 +59,7 @@ it('a pull while the content is scrolled down only scrolls it', async () => {
   const phone = await newPhone()
   await addBill(phone, 'Rent', '1500000', '2027-01-15')
   await phone.height(400)
-  // An edit is longer than a new bill, with its end and Pay now.
+  // An edit is longer than a new bill, with its end and its buffer.
   await phone.tap('Rent')
   await phone.see('Ends on')
   await phone.read(`document.querySelector('dialog[open]').scrollTop = 150`)
@@ -81,7 +81,7 @@ it('a finger that first goes up or sideways leaves the sheet where it is', async
 it('a swipe that starts on a button does not press it', async () => {
   const phone = await newPhone()
   await addBill(phone, 'Rent', '1500000', '2026-12-18')
-  await phone.tap('Pay Rent')
+  await openPay(phone, 'Rent')
   await phone.swipe('Yesterday', { y: 40 }, 600)
   const pressed = await phone.read<string>(
     `document.querySelector('dialog[open] .day-field [aria-pressed=true]').textContent`,
@@ -92,7 +92,7 @@ it('a swipe that starts on a button does not press it', async () => {
 it('a pull after only changing the day to yesterday asks first', async () => {
   const phone = await newPhone()
   await addBill(phone, 'Rent', '1500000', '2026-12-18')
-  await phone.tap('Pay Rent')
+  await openPay(phone, 'Rent')
   await phone.tap('Yesterday')
   phone.answer = false
   await phone.swipe('Handle', { y: 220 })

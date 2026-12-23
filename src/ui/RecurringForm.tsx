@@ -12,9 +12,10 @@ import { newestFirst } from '../domain/order.ts'
 import type { Payment, Recurring } from '../domain/records.ts'
 import { countsFrom, nextDue, termsAt, withNext, type Due } from '../domain/recurring.ts'
 import { AmountInput, DateField, Errors, Field, Switch } from './fields.tsx'
-import { DialogActions, Modal } from './Modal.tsx'
+import { DialogActions } from './Modal.tsx'
 import { FormError, amountText, readAmount, readBuffer, text } from './formInput.ts'
 import { dueDay, fitted, oftenLabel, periodShort, TARGET, THIS_MONTH } from './format.ts'
+import { useMayLeave } from './leaving.ts'
 import { ListText } from './ListText.tsx'
 import { BufferField } from './recurringFields.tsx'
 import { useSaving } from './useSaving.ts'
@@ -25,8 +26,10 @@ const OTHER = 'other'
 /** Payments in sight before Show all. */
 const RECENT = 3
 
-/** Adds or edits a recurring payment. */
+/** Adds or edits a recurring payment. For in a sheet, which names it. */
 export function RecurringForm(props: {
+  /** The id of the title of the sheet. */
+  titleId: string
   /** Null adds a new one. */
   bill: Recurring | null
   payments: readonly Payment[]
@@ -35,16 +38,15 @@ export function RecurringForm(props: {
   /** The buffer it has without its own. */
   defaultBuffer: number
   today: string
-  /** Pays what was missed, or the next one before it is due. */
-  onPay: () => void
   /** Opens a payment of it, to correct or delete. */
-  onPayment: (payment: Payment) => void
+  onPayment?: (payment: Payment) => void
   /** Called with the id of what was saved, just before the dialog closes. */
   onSaved?: (id: string) => void
   onClose: () => void
 }) {
   const { bill, today, onClose } = props
   const { errors, busy, attempt } = useSaving(onClose)
+  const mayLeave = useMayLeave()
   const due = bill && nextDue(bill, props.payments)
   const terms = bill && due ? termsAt(bill, props.payments, due) : null
   const listed = terms === null || OFTEN.includes(terms.everyMonths)
@@ -54,7 +56,6 @@ export function RecurringForm(props: {
   const [otherMonths, setOtherMonths] = useState(listed ? '' : String(terms?.everyMonths))
   const [day, setDay] = useState(due ?? '')
   const [how, setHow] = useState<'new' | 'fix'>('new')
-  const [edited, setEdited] = useState(false)
   const [allPaid, setAllPaid] = useState(false)
   const typed = parseRupiah(amount)
   const everyMonths = Number(often === OTHER ? otherMonths : often)
@@ -123,154 +124,126 @@ export function RecurringForm(props: {
     : []
 
   return (
-    <Modal labelledBy="recurring-title" onClose={onClose}>
-      <h2 id="recurring-title">{bill ? 'Edit bill' : 'Add a bill'}</h2>
-      <form
-        onSubmit={submit}
-        onChange={() => setEdited(true)}
-        autoComplete="off"
-        aria-labelledby="recurring-title"
-      >
-        {facts.length > 0 && (
-          <dl className="facts">
-            {facts.map(([label, value]) => (
-              <div key={label}>
-                <dt>{label}</dt>
-                <dd>{value}</dd>
-              </div>
-            ))}
-          </dl>
-        )}
-        <Field label="Name">
-          <input
-            name="name"
-            required
-            maxLength={200}
-            placeholder="Internet, car tax"
-            defaultValue={bill?.name}
-          />
-        </Field>
-        <div className="pair">
-          <Field label="Amount">
-            <AmountInput name="amount" required value={amount} onValue={setAmount} />
-          </Field>
-          <DateField label="Next due" name="due" required value={day} onChange={setDay} />
-        </div>
-        {!bill && (
-          <DateField
-            label="Last paid"
-            name="lastPaid"
-            hint="If you paid it before. Saving for the next one counts from then."
-            value=""
-          />
-        )}
-        <Field label="How often">
-          <select value={often} onChange={(event) => setOften(event.target.value)}>
-            {OFTEN.map((months) => (
-              <option key={months} value={months}>
-                {oftenLabel(months)}
-              </option>
-            ))}
-            <option value={OTHER}>Other</option>
-          </select>
-        </Field>
-        {often === OTHER && (
-          <Field label="Months between payments">
-            <input
-              name="months"
-              inputMode="numeric"
-              required
-              value={otherMonths}
-              onChange={(event) => setOtherMonths(event.target.value)}
-            />
-          </Field>
-        )}
-        {changed && (
-          <div>
-            <Switch
-              label="Change"
-              options={[
-                { value: 'new', label: 'New price' },
-                { value: 'fix', label: 'Fix a mistake' },
-              ]}
-              value={how}
-              onChange={setHow}
-            />
-            <small>
-              {how === 'fix'
-                ? 'Earlier months change too.'
-                : priceFrom && `Counts from ${periodShort(priceFrom, today)} on.`}
-            </small>
-          </div>
-        )}
-        {bill && (
-          <DateField
-            label="Ends on"
-            name="endDate"
-            hint="Nothing is due after it. Leave empty if it goes on."
-            value={bill.endDate ?? ''}
-          />
-        )}
-        {bill && <BufferField buffer={bill.buffer} byDefault={props.defaultBuffer} price={typed} />}
-        {props.dues.length > 0 && (
-          <button
-            type="button"
-            className="tonal"
-            onClick={() => {
-              // The form closes for the payment, with what was changed in it.
-              if (!edited || window.confirm('Pay without saving your changes? They are lost.')) {
-                props.onPay()
-              }
-            }}
-          >
-            Pay now
-          </button>
-        )}
-        {paid.length > 0 && (
-          <section>
-            <h3>Paid</h3>
-            <ul className="bills">
-              {(allPaid ? paid : paid.slice(0, RECENT)).map((payment) => (
-                <li key={payment.id}>
-                  <button
-                    type="button"
-                    className="row"
-                    onClick={() => {
-                      if (!edited || window.confirm('Leave without saving your changes?')) {
-                        props.onPayment(payment)
-                      }
-                    }}
-                  >
-                    <ListText
-                      name={dueDay(payment.date, today)}
-                      detail={
-                        payment.months > 1
-                          ? `${payment.months} months from ${dueDay(payment.due, today)}`
-                          : `Due ${dueDay(payment.due, today)}`
-                      }
-                    />
-                    <span className="amount" style={fitted(formatDigits(payment.amount))}>
-                      {formatDigits(payment.amount)}
-                    </span>
-                  </button>
-                </li>
-              ))}
-            </ul>
-            {!allPaid && paid.length > RECENT && (
-              <button type="button" className="chip" onClick={() => setAllPaid(true)}>
-                Show all {paid.length}
-              </button>
-            )}
-          </section>
-        )}
-        <Errors errors={errors} />
-        <DialogActions
-          busy={busy}
-          onDelete={bill && remove(bill.id, bill.name)}
-          onClose={onClose}
+    <form onSubmit={submit} autoComplete="off" aria-labelledby={props.titleId}>
+      {facts.length > 0 && (
+        <dl className="facts">
+          {facts.map(([label, value]) => (
+            <div key={label}>
+              <dt>{label}</dt>
+              <dd>{value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+      <Field label="Name">
+        <input
+          name="name"
+          required
+          maxLength={200}
+          placeholder="Internet, car tax"
+          defaultValue={bill?.name}
         />
-      </form>
-    </Modal>
+      </Field>
+      <div className="pair">
+        <Field label="Amount">
+          <AmountInput name="amount" required value={amount} onValue={setAmount} />
+        </Field>
+        <DateField label="Next due" name="due" required value={day} onChange={setDay} />
+      </div>
+      {!bill && (
+        <DateField
+          label="Last paid"
+          name="lastPaid"
+          hint="If you paid it before. Saving for the next one counts from then."
+          value=""
+        />
+      )}
+      <Field label="How often">
+        <select value={often} onChange={(event) => setOften(event.target.value)}>
+          {OFTEN.map((months) => (
+            <option key={months} value={months}>
+              {oftenLabel(months)}
+            </option>
+          ))}
+          <option value={OTHER}>Other</option>
+        </select>
+      </Field>
+      {often === OTHER && (
+        <Field label="Months between payments">
+          <input
+            name="months"
+            inputMode="numeric"
+            required
+            value={otherMonths}
+            onChange={(event) => setOtherMonths(event.target.value)}
+          />
+        </Field>
+      )}
+      {changed && (
+        <div>
+          <Switch
+            label="Change"
+            options={[
+              { value: 'new', label: 'New price' },
+              { value: 'fix', label: 'Fix a mistake' },
+            ]}
+            value={how}
+            onChange={setHow}
+          />
+          <small>
+            {how === 'fix'
+              ? 'Earlier months change too.'
+              : priceFrom && `Counts from ${periodShort(priceFrom, today)} on.`}
+          </small>
+        </div>
+      )}
+      {bill && (
+        <DateField
+          label="Ends on"
+          name="endDate"
+          hint="Nothing is due after it. Leave empty if it goes on."
+          value={bill.endDate ?? ''}
+        />
+      )}
+      {bill && <BufferField buffer={bill.buffer} byDefault={props.defaultBuffer} price={typed} />}
+      {paid.length > 0 && (
+        <section>
+          <h3>Paid</h3>
+          <ul className="bills">
+            {(allPaid ? paid : paid.slice(0, RECENT)).map((payment) => (
+              <li key={payment.id}>
+                <button
+                  type="button"
+                  className="row"
+                  onClick={() => {
+                    if (mayLeave()) props.onPayment?.(payment)
+                  }}
+                >
+                  <ListText
+                    name={dueDay(payment.date, today)}
+                    detail={
+                      payment.months > 1
+                        ? `${payment.months} months from ${dueDay(payment.due, today)}`
+                        : `Due ${dueDay(payment.due, today)}`
+                    }
+                  />
+                  <span className="amount" style={fitted(formatDigits(payment.amount))}>
+                    {formatDigits(payment.amount)}
+                  </span>
+                </button>
+              </li>
+            ))}
+          </ul>
+          {!allPaid && paid.length > RECENT && (
+            <button type="button" className="chip" onClick={() => setAllPaid(true)}>
+              Show all {paid.length}
+            </button>
+          )}
+        </section>
+      )}
+      <Errors errors={errors} />
+      <DialogActions busy={busy} onDelete={bill && remove(bill.id, bill.name)} onClose={onClose} />
+    </form>
   )
 }
 

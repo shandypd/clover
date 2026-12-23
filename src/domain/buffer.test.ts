@@ -104,33 +104,10 @@ describe('paying another amount', () => {
 })
 
 describe('the rows', () => {
-  const row = (one: Recurring, payments: Payment[], today = '2026-12-22') => {
-    const all = records({ recurring: [one], payments, settings: [settings(10)] })
-    const [first] = rowsOf(setAside(all, today).dues, today)
-    return { price: first?.due.price.amount, buffer: first?.due.buffer, note: first?.note }
-  }
-
-  it('show the real price, the buffer, and what the month asks', () => {
-    expect(row(carTax, [paid()])).toEqual({
-      price: 6_000_000,
-      buffer: 10,
-      note: { kind: 'ask', ask: money(550_000), usual: null },
-    })
-    // The price of a monthly bill no longer says it.
-    expect(row(internet('2027-01-05', { startDate: '2026-12-05' }), [])).toEqual({
-      price: 400_000,
-      buffer: 10,
-      note: { kind: 'ask', ask: money(440_000), usual: null },
-    })
-  })
-
-  it('say the usual cost with the buffer too, when a bill was added late', () => {
-    const late = bill('car', { startDate: '2026-12-22', firstDue: '2027-02-15' })
-    expect(row(late, []).note).toEqual({
-      kind: 'ask',
-      ask: money(3_300_000),
-      usual: money(550_000),
-    })
+  it('show the real price, and the buffer', () => {
+    const all = records({ recurring: [carTax], payments: [paid()], settings: [settings(10)] })
+    const [row] = rowsOf(setAside(all, '2026-12-22').dues, '2026-12-22')
+    expect([row?.due.price, row?.due.buffer]).toEqual([money(6_000_000), 10])
   })
 
   it('owe the real price of what was missed', () => {

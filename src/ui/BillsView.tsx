@@ -3,16 +3,17 @@ import { Repeat } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { db, readRecords } from '../data/db.ts'
 import { defaultBuffer } from '../domain/buffer.ts'
-import { rowsOf, type Row, type RowNote } from '../domain/dueRows.ts'
+import { rowsOf, type Row } from '../domain/dueRows.ts'
 import { missedOf, toPay, type ToPay } from '../domain/missed.ts'
 import { formatDigits } from '../domain/money.ts'
-import { periodOf } from '../domain/period.ts'
 import type { Payment, Recurring } from '../domain/records.ts'
 import { setAside } from '../domain/recurring.ts'
 import { BillRow } from './BillRow.tsx'
-import { dueDay, endText, oftenLabel, periodShort, unbroken } from './format.ts'
+import { BillSheet, type BillTab } from './BillSheet.tsx'
+import { dueDay, endText, oftenLabel, unbroken } from './format.ts'
 import { ListText } from './ListText.tsx'
 import { MissedCard } from './MissedCard.tsx'
+import { Modal } from './Modal.tsx'
 import { whenFound } from './motion.ts'
 import { AddToList, Empty, Loading } from './PageStates.tsx'
 import { PayForm } from './PayForm.tsx'
@@ -20,8 +21,9 @@ import { RecurringForm } from './RecurringForm.tsx'
 import { SetAsideCard } from './SetAsideCard.tsx'
 
 type Open =
-  | { kind: 'edit'; bill: Recurring | null }
-  | { kind: 'pay'; paying: ToPay }
+  | { kind: 'add' }
+  /** With what to pay as it was then, since that changes as soon as it is paid. */
+  | { kind: 'bill'; bill: Recurring; paying: ToPay | null; tab: BillTab }
   | { kind: 'payment'; payment: Payment }
   | null
 
@@ -55,13 +57,14 @@ export function BillsView({ today }: { today: string }) {
     setPaidId(id)
     setSaved({ id })
   }
-  const add = () => setOpen({ kind: 'edit', bill: null })
-  const edit = (bill: Recurring) => setOpen({ kind: 'edit', bill })
-  const duesOf = (bill: Recurring | null) => plan.dues.filter((due) => due.bill.id === bill?.id)
-  const pay = (bill: Recurring) => {
-    const paying = toPay(duesOf(bill))
-    if (paying) setOpen({ kind: 'pay', paying })
-  }
+  const add = () => setOpen({ kind: 'add' })
+  const duesOf = (bill: Recurring) => plan.dues.filter((due) => due.bill.id === bill.id)
+  const openOn = (tab: BillTab) => (bill: Recurring) =>
+    setOpen({ kind: 'bill', bill, paying: toPay(duesOf(bill)), tab })
+  const [pay, edit] = [openOn('pay'), openOn('edit')]
+  /** The name it has now, or had when it was paid once the bill is gone. */
+  const nameOf = ({ billId, note }: Payment) =>
+    records.recurring.find(({ id }) => id === billId)?.name ?? note
   const rows = rowsOf(plan.dues, today)
   const missed = missedOf(plan.dues)
   const widest = longest(rows.filter(({ due }) => due.buffer > 0))
@@ -126,30 +129,44 @@ export function BillsView({ today }: { today: string }) {
           )}
         </>
       )}
-      {open?.kind === 'edit' && (
-        <RecurringForm
-          bill={open.bill}
-          payments={records.payments}
+      {open?.kind === 'add' && (
+        <Modal labelledBy="add-title" onClose={close}>
+          <h2 id="add-title">Add a bill</h2>
+          <RecurringForm
+            titleId="add-title"
+            bill={null}
+            payments={records.payments}
+            dues={[]}
+            defaultBuffer={defaultBuffer(records.settings)}
+            today={today}
+            onSaved={(id) => setSaved({ id })}
+            onClose={close}
+          />
+        </Modal>
+      )}
+      {open?.kind === 'bill' && (
+        <BillSheet
+          {...open}
+          records={records}
           dues={duesOf(open.bill)}
-          defaultBuffer={defaultBuffer(records.settings)}
           today={today}
-          onPay={() => open.bill && pay(open.bill)}
+          onPaid={onPaid}
           onPayment={(payment) => setOpen({ kind: 'payment', payment })}
           onSaved={(id) => setSaved({ id })}
           onClose={close}
         />
       )}
-      {open?.kind === 'pay' && (
-        <PayForm
-          paying={open.paying}
-          records={records}
-          today={today}
-          onPaid={onPaid}
-          onClose={close}
-        />
-      )}
       {open?.kind === 'payment' && (
-        <PayForm paying={open.payment} records={records} today={today} onClose={close} />
+        <Modal labelledBy="payment-title" onClose={close}>
+          <h2 id="payment-title">Payment of {nameOf(open.payment)}</h2>
+          <PayForm
+            titleId="payment-title"
+            paying={open.payment}
+            records={records}
+            today={today}
+            onClose={close}
+          />
+        </Modal>
       )}
     </>
   )
@@ -174,7 +191,7 @@ function DueRow(
     onPay: () => void
   },
 ) {
-  const { due, payable, note, paid, today } = props
+  const { due, payNow, paid, today } = props
   const { bill, price, buffer, everyMonths } = due
   const day = unbroken(due.due === today ? 'today' : dueDay(due.due, today))
   return (
@@ -186,18 +203,9 @@ function DueRow(
       buffer={buffer}
       widest={props.widest}
       often={oftenLabel(everyMonths).toLowerCase()}
-      note={note && noteText(note, today)}
+      payNow={payNow}
       onEdit={props.onEdit}
-      onPay={payable ? props.onPay : undefined}
+      onPay={props.onPay}
     />
   )
-}
-
-function noteText(note: RowNote, today: string) {
-  if (note.kind === 'nothing') return 'Nothing to set aside this month'
-  if (note.kind === 'later') {
-    return `Set aside from ${periodShort(periodOf(note.from), today)}`
-  }
-  const ask = `Set\u00a0aside ${formatDigits(note.ask)}`
-  return note.usual ? `${ask}, usually\u00a0${formatDigits(note.usual)}` : ask
 }

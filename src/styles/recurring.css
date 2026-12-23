@@ -1,4 +1,4 @@
-/* Recurring payments: one row for each, with a Pay button only where it is needed now */
+/* Recurring payments: one row for each, which pays when swiped to the left */
 
 .bills li.due + li.due {
   border-top: 1px solid var(--line);
@@ -32,7 +32,7 @@
   min-width: 0;
 }
 
-/* A buffer takes some of the room of the name, so that it fits beside Pay too. */
+/* A buffer takes some of the room of the name, so that both fit. */
 .bills .row:has(.with-buffer) > :first-child {
   flex-basis: 5rem;
 }
@@ -84,9 +84,70 @@
   display: block;
 }
 
-/* Across the row, under the name and the price. */
-.bills .note {
-  flex-basis: 100%;
+/* Swiping a bill: it follows the finger by --pulled, and Pay fills the room it leaves. The card cuts off
+   what slides out of it. */
+section:has(> .bills) {
+  overflow: clip;
+}
+
+li.due {
+  position: relative;
+  touch-action: pan-y;
+}
+
+li.due > .row {
+  translate: calc(-1 * var(--pulled, 0px)) 0;
+}
+
+/* At rest it is a thin bar in the margin, only on a bill to pay now, so that the prices stay in line. */
+.pay-bar {
+  position: absolute;
+  right: -0.7rem;
+  top: calc(50% - 0.875rem);
+  bottom: calc(50% - 0.875rem);
+  display: grid;
+  place-items: center;
+  width: 0.25rem;
+  overflow: hidden;
+  border-radius: 999px;
+  background: var(--accent);
+  pointer-events: none;
+}
+
+li.due:not(.pay-now, .swiping) > .pay-bar {
+  width: 0;
+}
+
+.pay-bar > span {
+  visibility: hidden;
+  font-weight: 600;
+}
+
+li.swiping > .pay-bar {
+  inset: 0 -1rem 0 auto;
+  width: var(--pulled, 0);
+  border-radius: 0;
+  background: var(--accent-soft);
+  color: var(--on-accent-soft);
+}
+
+li.swiping > .pay-bar > span {
+  visibility: visible;
+}
+
+/* Letting go now opens Pay. */
+li.far-enough > .pay-bar {
+  background: var(--accent);
+  color: var(--on-accent);
+}
+
+li.due:not(.swiping) > .row,
+li.due:not(.swiping) > .pay-bar {
+  transition:
+    translate 0.25s var(--ease),
+    width 0.25s var(--ease),
+    background-color 0.25s var(--ease),
+    scale 0.12s var(--ease);
 }
 
 /* The heading of the Missed card, with all that is owed. */
@@ -102,7 +163,7 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* Show all, at the foot of a list. Without a fill, so that only Pay looks like Pay, and with its words
+/* Show all, at the foot of a list. Without a fill, and with its words
    in line with the names above. */
 .bills + .chip {
   margin: 0 0 0.25rem -0.75rem;

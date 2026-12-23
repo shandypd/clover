@@ -189,24 +189,6 @@ describe('any history', () => {
   )
 
   it(
-    'says on the rows, or by their price, all that is set aside this month',
-    inEvery((history, random) => {
-      const all = withPriceChanges(history, random)
-      const plan = setAside(all, TODAY)
-      let said = 0
-      for (const { due, note } of rowsOf(plan.dues, TODAY)) {
-        if (note?.kind === 'ask') said += note.ask.amount
-        // A row without a line stands for its price, when its bill is still saved for.
-        const saved = plan.dues.some(
-          ({ bill: one, due: day }) => one.id === due.bill.id && day > MONTH_END,
-        )
-        if (!note && saved) said += due.price.amount
-      }
-      expect(said).toBe(plan.monthly.amount)
-    }),
-  )
-
-  it(
     'counts each missed or due this month in full, and has each later one by the month before',
     inEvery((history, random) => {
       const all = withPriceChanges(history, random)

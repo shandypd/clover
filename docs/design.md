@@ -19,7 +19,7 @@ or finish. These come up most, so they win when a screen cannot serve everything
 - One main figure and one main action on each screen. Everything else is quieter.
 - Show what most people need now, and put the rest one tap away. A tap must be visible to be found:
   no hidden gestures, and no feature that only a menu mentions. A gesture that every phone has, such as
-  swiping a sheet away, works too, beside a button that does the same.
+  swiping a sheet away or a row aside, works too, beside a button that does the same.
 - Bills is the one main page, with no tab bar. What is rarely needed, such as Backup, is in Settings, behind
   the gear. A new feature joins Bills, or goes one tap away. Another page needs a very good reason.
 - Main actions sit in the lower half, where the thumb is, and never cover a figure.

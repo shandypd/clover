@@ -83,7 +83,7 @@ describe('example A: three months of music missed, among other bills', () => {
     const row = (payments: Payment[] = []) =>
       rowsOf(planOf(bills, payments).dues, TODAY)
         .filter(({ due }) => due.bill.id === music.id)
-        .map(({ due, payable }) => [due.due, payable])
+        .map(({ due, payNow }) => [due.due, payNow])
     expect(row()).toEqual([['2026-12-20', false]])
     expect(row([pays(music, 3, 165_000)])).toEqual([['2026-12-20', true]])
   })

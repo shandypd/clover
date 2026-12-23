@@ -1,6 +1,7 @@
 import { Trash2 } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, type MouseEvent, type ReactNode } from 'react'
 import { dragToClose } from './dragToClose.ts'
+import { LeavingContext } from './leaving.ts'
 
 /** Long enough for the second of two quick taps, and too short to notice. */
 const STRAY_TAP_MS = 350
@@ -25,6 +26,8 @@ export function Modal(props: {
   opensOnSave?: boolean
   /** What to ask before closing, also when nothing was typed, when that would lose something. */
   unsaved?: string | undefined
+  /** Takes all of the height, so that it holds still while what it shows changes. */
+  tall?: boolean
   onClose: () => void
   children: ReactNode
 }) {
@@ -57,9 +60,15 @@ export function Modal(props: {
     const question = props.unsaved ?? (typed.current ? 'Discard what you entered?' : null)
     return question === null || window.confirm(question)
   }
+  const mayLeave = () => {
+    if (typed.current && !window.confirm('Leave without saving your changes?')) return false
+    typed.current = false
+    return true
+  }
   return (
     <dialog
       ref={dialog}
+      className={props.tall ? 'tall' : undefined}
       aria-labelledby={props.labelledBy}
       onMouseDown={keepCursor}
       onClickCapture={chooseWithoutFocus}
@@ -82,7 +91,7 @@ export function Modal(props: {
         if (event.currentTarget.isConnected && !event.currentTarget.open) props.onClose()
       }}
     >
-      {props.children}
+      <LeavingContext value={mayLeave}>{props.children}</LeavingContext>
     </dialog>
   )
 }

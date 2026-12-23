@@ -1,9 +1,13 @@
-import type { ReactNode } from 'react'
+import { useEffect, useEffectEvent, useRef, type ReactNode } from 'react'
 import { formatDigits, type Money } from '../domain/money.ts'
 import { fitted } from './format.ts'
 import { ListText } from './ListText.tsx'
+import { swipeLeft } from './swipeLeft.ts'
 
-/** A row of a bill, which opens it, with Pay beside it only where it is needed now. */
+/**
+ * A row of a bill, which opens it, and pays it when swiped to the left. A bar at its end marks one to
+ * pay now, and grows into Pay under the finger.
+ */
 export function BillRow(props: {
   /** What to find the row by, to bring it into sight. */
   entry: string
@@ -16,17 +20,20 @@ export function BillRow(props: {
   widest?: string
   /** Below the figure. */
   often?: string
-  /** Across the row, below the name and the figure. */
-  note?: string | null
+  /** Missed, or due this month. */
+  payNow: boolean
   onEdit: () => void
-  onPay?: (() => void) | undefined
+  onPay: () => void
 }) {
-  const { name, detail, buffer, widest = '', often, note, onPay } = props
+  const { name, detail, buffer, widest = '', often, payNow } = props
   const figure = formatDigits(props.figure)
   // Those that line up also get smaller together.
   const room = buffer && widest.length > figure.length ? widest : figure
+  const row = useRef<HTMLLIElement>(null)
+  const swiped = useEffectEvent(() => props.onPay())
+  useEffect(() => (row.current ? swipeLeft(row.current, () => swiped()) : undefined), [])
   return (
-    <li className="due" data-entry={props.entry}>
+    <li ref={row} className={payNow ? 'due pay-now' : 'due'} data-entry={props.entry}>
       <button type="button" className="row" onClick={props.onEdit}>
         <ListText name={name} detail={detail} />
         <span className="amount" style={fitted(room)}>
@@ -42,13 +49,10 @@ export function BillRow(props: {
           )}
           {often && <small>{often}</small>}
         </span>
-        {note && <small className="note">{note}</small>}
       </button>
-      {onPay && (
-        <button type="button" className="chip" aria-label={`Pay ${name}`} onClick={onPay}>
-          Pay
-        </button>
-      )}
+      <span className="pay-bar" aria-hidden="true">
+        <span>Pay</span>
+      </span>
     </li>
   )
 }

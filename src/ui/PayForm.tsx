@@ -15,16 +15,18 @@ import { amountFor, perMonth, termsAt, usualCost, withMonths } from '../domain/r
 import { AmountInput, DateField, Errors, Field } from './fields.tsx'
 import { FormError, readAmount, text } from './formInput.ts'
 import { dueDay, missedDay, missedText } from './format.ts'
-import { DialogActions, Modal } from './Modal.tsx'
+import { DialogActions } from './Modal.tsx'
 import { CoversField } from './recurringFields.tsx'
 import { useSaving } from './useSaving.ts'
 
 /**
  * Records one payment of a bill, for one period or more at once, or corrects one already saved. A new
  * one starts at all that was missed, or at as much of it as the amount typed comes to. The bill shows
- * as unpaid again for what a deleted payment covered.
+ * as unpaid again for what a deleted payment covered. For in a sheet, which names it.
  */
 export function PayForm(props: {
+  /** The id of the title of the sheet. */
+  titleId: string
   /** What to pay, or a payment to correct. */
   paying: ToPay | Payment
   records: RecordSet
@@ -108,12 +110,11 @@ export function PayForm(props: {
   }
 
   return (
-    <Modal labelledBy="pay-title" onClose={onClose}>
-      <h2 id="pay-title">{saved ? `Payment of ${name}` : `Pay ${name}`}</h2>
+    <>
       <p className="quiet">
         {missed > 0 ? missedText(missed, due, today) : `Due ${dueDay(due, today)}`}
       </p>
-      <form onSubmit={submit} autoComplete="off" aria-labelledby="pay-title">
+      <form onSubmit={submit} autoComplete="off" aria-labelledby={props.titleId}>
         <Field label="Amount">
           <AmountInput
             name="amount"
@@ -163,6 +164,6 @@ export function PayForm(props: {
         <Errors errors={errors} />
         <DialogActions busy={busy} onDelete={saved && remove(saved.id)} onClose={onClose} />
       </form>
-    </Modal>
+    </>
   )
 }

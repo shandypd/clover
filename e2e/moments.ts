@@ -57,9 +57,16 @@ export async function addBill(
   await phone.closed()
 }
 
+/** Opens a bill on Pay, by tapping its row. The missed one, when it is also coming up. */
+export async function openPay(phone: Phone, name: string) {
+  await phone.tap(name)
+  await phone.tap('Pay')
+  await phone.see('Pays for')
+}
+
 /** Pays a bill from its row, with what was typed as the amount, today. */
 export async function payBill(phone: Phone, name: string, amount?: string) {
-  await phone.tap(`Pay ${name}`)
+  await openPay(phone, name)
   if (amount) await phone.fill('Amount', amount)
   await phone.tap('Save')
   await phone.closed()
@@ -71,7 +78,7 @@ export async function payBill(phone: Phone, name: string, amount?: string) {
  */
 export async function internetPaid(phone: Phone, amount: string) {
   await addBill(phone, 'Internet', '300000', '2026-12-18')
-  await phone.tap('Pay Internet')
+  await openPay(phone, 'Internet')
   await phone.fill('Amount', amount)
   await phone.tap('Save')
   await phone.closed()

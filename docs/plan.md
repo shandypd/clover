@@ -43,8 +43,10 @@ deletion, and keeping a half-typed form over a reload.
 - The green card shows what each bill asks this month, so that the bills add up to the figure. The target
   under it includes this month. Percentages were tried and dropped.
 - A bill that was missed several times has one row, and one payment catches up on all of it.
-- "Coming up" shows the full price, since that is what will be paid. A toggle to monthly amounts was
-  dropped, as it would put a monthly figure beside Pay.
+- "Coming up" shows the full price, since that is what will be paid. What a bill asks this month is on the
+  green card and in the bill, not on its row. A toggle to monthly amounts was dropped.
+- A tap on a bill opens it on Edit, and a swipe to the left on Pay. Both are tabs of one sheet, and Save is
+  for the tab in sight. A green bar marks what to pay now, missed or due this month, and hints at the swipe.
 
 ### Bills and saving
 
@@ -93,7 +95,9 @@ deletion, and keeping a half-typed form over a reload.
 
 - A long list of bills is not folded behind "Show all".
 - An amount too large to store says "enter whole rupiah" when it is whole.
-- "Set aside 600.000, usually 300.000" does not say why.
-- Percentages and prices of rows with Pay stand further left than those of rows without it.
 - "Paid. Next due today" shows on an unpaid bill when the app stayed open since its last payment.
 - In Edit bill, the figures at the top follow a changed buffer only once it is saved.
+- At the largest text size (200%), Delete in a bill or a payment is off the screen, left of Cancel.
+- The second of two quick taps on a bill lands in a field of the sheet that opens, and changes nothing.
+- In dark, the chosen half of a switch, such as Pay and Edit, stands out less than in light.
+- Typing something and undoing it still asks before leaving it.

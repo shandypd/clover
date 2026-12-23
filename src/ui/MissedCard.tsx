@@ -36,6 +36,7 @@ export function MissedCard(props: {
             detail={sinceText(one, one.bill.id === paid?.billId, today)}
             figure={one.owed}
             often={whatFor(one)}
+            payNow
             onEdit={() => props.onEdit(one.bill)}
             onPay={() => props.onPay(one.bill)}
           />
