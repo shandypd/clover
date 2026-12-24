@@ -2,6 +2,7 @@ import { Suspense, useEffect, useState } from 'react'
 import { db } from './data/db.ts'
 import { isoDay } from './domain/period.ts'
 import { DevSection } from './dev/devApp.ts'
+import type { Shown } from './ui/AmountsMenu.tsx'
 import { BillsView } from './ui/BillsView.tsx'
 import { ErrorBoundary, OpenFailed } from './ui/ErrorBoundary.tsx'
 import { PageHead } from './ui/PageHead.tsx'
@@ -44,6 +45,8 @@ export function App() {
       clearInterval(timer)
     }
   }, [today])
+  // With the buffer, which changes nothing for bills that have none.
+  const [shown, setShown] = useState<Shown>({ per: null, buffered: true })
   const due = useBackupDue(today)
 
   return (
@@ -55,7 +58,7 @@ export function App() {
           {/* Outside the boundary, so that a backup can still be made when Bills cannot be shown. */}
           <PageHead view={view} backupDue={due !== null} onGo={go} />
           <ErrorBoundary key={view}>
-            {view === 'bills' && <BillsView today={today} />}
+            {view === 'bills' && <BillsView today={today} shown={shown} onShown={setShown} />}
             {view === 'settings' && <SettingsView today={today} />}
           </ErrorBoundary>
         </>

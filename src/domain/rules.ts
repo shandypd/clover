@@ -31,6 +31,10 @@ export function showDate(iso: string, today = isoDay(new Date()), monthsBack = 1
 /** Only what has happened is recorded. */
 export const isFuture = (day: string, today: string) => day > today
 
+/** Why a next due date is refused, with the last one that is paid. */
+export const paidUntilText = (due: string) =>
+  `Next due must be after ${showDate(due)}, which is already paid`
+
 /** Whether a payment of something recurring covers a month, counted as monthOf does. */
 export const covers = ({ due, months }: { due: string; months: number }, month: number) =>
   monthOf(due) <= month && month < monthOf(due) + months

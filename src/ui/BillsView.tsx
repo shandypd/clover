@@ -8,7 +8,7 @@ import { missedOf, toPay, type ToPay } from '../domain/missed.ts'
 import { formatDigits, type Money } from '../domain/money.ts'
 import type { Payment, Recurring } from '../domain/records.ts'
 import { costOf, setAside, type Due } from '../domain/recurring.ts'
-import { AmountsMenu, type Per } from './AmountsMenu.tsx'
+import { AmountsMenu, type Per, type Shown } from './AmountsMenu.tsx'
 import { BillRow } from './BillRow.tsx'
 import { BillSheet, type BillTab } from './BillSheet.tsx'
 import { dueDay, endText, perText, unbroken } from './format.ts'
@@ -29,15 +29,19 @@ type Open =
   | null
 
 /** Bills that come back, and what to set aside for them each month. */
-export function BillsView({ today }: { today: string }) {
+export function BillsView(props: {
+  today: string
+  /** Kept by the app, so that a visit to Settings does not lose it. */
+  shown: Shown
+  onShown: (shown: Shown) => void
+}) {
+  const { today, onShown } = props
+  const { per, buffered } = props.shown
   const [open, setOpenSheet] = useState<Open>(null)
   /** A bill just saved, or its new payment, to bring its row into sight. Each time a new one. */
   const [saved, setSaved] = useState<{ id: string } | null>(null)
   /** The id of a payment just made. The row of its bill says so until something else is opened. */
   const [paidId, setPaidId] = useState<string | null>(null)
-  const [per, setPer] = useState<Per>(null)
-  /** Whether the amounts of Coming up include each bill's buffer. */
-  const [buffered, setBuffered] = useState(false)
   const records = useLiveQuery(() => readRecords(db))
   useEffect(() => {
     if (!saved) return
@@ -72,8 +76,8 @@ export function BillsView({ today }: { today: string }) {
   const rows = rowsOf(plan.dues, today)
   const missed = missedOf(plan.dues)
   const withBuffers = rows.filter(({ due }) => due.buffer > 0)
-  // Only what is not in the amount yet stands beside it.
-  const widest = buffered ? '' : longest(withBuffers, per)
+  // The percentages show beside the amounts that include them.
+  const widest = buffered ? longest(withBuffers, per) : ''
 
   return (
     <>
@@ -94,9 +98,9 @@ export function BillsView({ today }: { today: string }) {
                 <h2>Coming up</h2>
                 <AmountsMenu
                   per={per}
-                  onPer={setPer}
+                  onPer={(next) => onShown({ per: next, buffered })}
                   buffered={withBuffers.length > 0 ? buffered : null}
-                  onBuffered={setBuffered}
+                  onBuffered={(next) => onShown({ per, buffered: next })}
                 />
               </div>
               <ul className="bills">
@@ -188,17 +192,19 @@ export function BillsView({ today }: { today: string }) {
   )
 }
 
-/** An amount of a due date, or what it comes to over some months, on average. */
-const amountPer = (amount: Money, { everyMonths }: Due, per: Per): Money =>
-  per === null ? amount : costOf({ amount, everyMonths }, per)
+/** The price of a due date, or what it comes to over some months, on average. */
+function amountPer({ price, everyMonths, buffer }: Due, per: Per, buffered: boolean): Money {
+  const amount = buffered ? withBuffer(price, buffer) : price
+  return per === null ? amount : costOf({ amount, everyMonths }, per)
+}
 
 /** As long as 10.000.000. A longer one would leave the other rows too little room for their names. */
 const LINED_UP = 10
 
-/** The longest amount among some rows, as it is shown, to line up the others with. */
+/** The longest amount among some rows, with their buffer, to line up the others with. */
 const longest = (rows: readonly Row[], per: Per) =>
   rows
-    .map(({ due }) => formatDigits(amountPer(due.price, due, per)))
+    .map(({ due }) => formatDigits(amountPer(due, per, true)))
     .filter((amount) => amount.length <= LINED_UP)
     .reduce((most, amount) => (amount.length > most.length ? amount : most), '')
 
@@ -214,15 +220,15 @@ function DueRow(
   },
 ) {
   const { due, payNow, per, buffered, paid, today } = props
-  const { bill, price, buffer, everyMonths } = due
+  const { bill, buffer, everyMonths } = due
   const day = unbroken(due.due === today ? 'today' : dueDay(due.due, today))
   return (
     <BillRow
       entry={paid?.id ?? bill.id}
       name={bill.name}
       detail={paid ? `Paid. Next due ${day}` : `Due ${day}`}
-      figure={amountPer(buffered ? withBuffer(price, buffer) : price, due, per)}
-      buffer={buffered ? 0 : buffer}
+      figure={amountPer(due, per, buffered)}
+      buffer={buffered ? buffer : 0}
       widest={props.widest}
       period={perText(per ?? everyMonths)}
       payNow={payNow}

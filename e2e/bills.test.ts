@@ -547,3 +547,46 @@ it.each([
     .some((detail) => detail.scrollHeight > detail.clientHeight)`)
   expect(cut).toBe(false)
 })
+
+it('a payment opened and saved untouched after its bill was renamed: it does not count as an edit', async () => {
+  const phone = await newPhone()
+  await addBill(phone, 'Internet', '300000', '2026-12-18')
+  await payBill(phone, 'Internet')
+  // A newer edit time would win over a real correction from another device.
+  const stored = () =>
+    phone.read<unknown[]>(`new Promise((done, fail) => {
+      const open = indexedDB.open('clover')
+      open.onerror = fail
+      open.onsuccess = () => {
+        const all = open.result.transaction('payments').objectStore('payments').getAll()
+        all.onsuccess = () => { open.result.close(); done(all.result) }
+      }
+    })`)
+  const before = await stored()
+  await phone.tap('Internet')
+  await phone.fill('Name', 'Fibre')
+  await phone.tap('Save')
+  await phone.closed()
+  await phone.tap('Fibre')
+  await phone.tap('19 Dec Due 18 Dec')
+  await phone.settled()
+  await phone.tap('Save')
+  await phone.closed()
+  expect(before).toHaveLength(1)
+  expect(await stored()).toEqual(before)
+})
+
+it('a bill just paid, its next due date set back to the paid one: it says so, and saves nothing', async () => {
+  const phone = await newPhone()
+  await addBill(phone, 'Water', '100000', '2026-12-26')
+  await payBill(phone, 'Water')
+  await phone.tap('Water')
+  await phone.fill('Name', 'Tap water')
+  await phone.pick('Next due', '2026-12-26')
+  await phone.tap('Save')
+  await phone.see('Next due must be after 26 Dec, which is already paid')
+  await phone.pick('Next due', '2027-01-26')
+  await phone.tap('Save')
+  await phone.closed()
+  await phone.see('Tap water\nDue 26 Jan')
+})

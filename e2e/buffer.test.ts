@@ -30,7 +30,7 @@ it('the default buffer: every bill sets aside more, and keeps its real price', a
   await phone.back()
   await setDefault(phone, '10')
   await phone.see('Set aside this month\nRp 440.000')
-  await phone.see('+10%\n400.000\nper month')
+  await phone.see('As billed + buffer\nInternet\nDue 5 Jan\n+10%\n440.000\nper month')
   await phone.tap('Internet')
   expect(await phone.value('Amount')).toBe('400.000')
   expect(await phone.value('Buffer')).toBe('Default (10%)')
@@ -57,10 +57,10 @@ it('one bill: it can have its own buffer, or none', async () => {
   await phone.see('Saves 460.000 for it.')
   await phone.tap('Save')
   await phone.closed()
-  await phone.see('+15%\n400.000\nper month')
+  await phone.see('Internet\nDue 5 Jan\n+15%\n460.000\nper month')
   // It stays when the default one changes.
   await setDefault(phone, '20')
-  await phone.see('+15%')
+  await phone.see('+15%\n460.000\nper month')
   await phone.tap('Internet')
   expect(await phone.value('Percent on top of the price')).toBe('15')
   await phone.choose('Buffer', 'None')
@@ -90,7 +90,7 @@ it('one bill: its own buffer left blank is refused, and never becomes the defaul
   await phone.see('Enter: Percent on top of the price')
 })
 
-it('comparing bills: the menu can add the buffer to every view of Coming up, and to nothing else', async () => {
+it('comparing bills: the menu can leave the buffer out of every view of Coming up, and to nothing else', async () => {
   const phone = await phoneWithInternet()
   await addBill(phone, 'Water', '100000', '2026-12-15')
   await addBill(phone, 'Car tax', '2000000', '2027-03-12', 'Every year')
@@ -99,20 +99,18 @@ it('comparing bills: the menu can add the buffer to every view of Coming up, and
   expect(await phone.text()).toBe('As billed\nPer month\nPer year')
   await phone.back()
   await setDefault(phone, '10')
-  await phone.see('Car tax\nDue 12 Mar\n+10%\n2.000.000\nper year')
+  await phone.see('Coming up\nAs billed + buffer')
   const above = (text: string) => text.slice(0, text.indexOf('Coming up'))
   const before = above(await phone.text())
-  await switchBuffer(phone)
-  await phone.see('Internet\nDue 5 Jan\n440.000\nper month')
-  await phone.see('Car tax\nDue 12 Mar\n2.200.000\nper year')
-  expect(await phone.text()).not.toContain('%')
+  await phone.see('Internet\nDue 5 Jan\n+10%\n440.000\nper month')
+  await phone.see('Car tax\nDue 12 Mar\n+10%\n2.200.000\nper year')
   await showAmounts(phone, 'Per month')
   await phone.see('Coming up\nPer month + buffer')
-  await phone.see('Internet\nDue 5 Jan\n440.000\nper month')
-  await phone.see('Car tax\nDue 12 Mar\n183.333\nper month')
+  await phone.see('Internet\nDue 5 Jan\n+10%\n440.000\nper month')
+  await phone.see('Car tax\nDue 12 Mar\n+10%\n183.333\nper month')
   await showAmounts(phone, 'Per year')
-  await phone.see('Internet\nDue 5 Jan\n5.280.000\nper year')
-  await phone.see('Car tax\nDue 12 Mar\n2.200.000\nper year')
+  await phone.see('Internet\nDue 5 Jan\n+10%\n5.280.000\nper year')
+  await phone.see('Car tax\nDue 12 Mar\n+10%\n2.200.000\nper year')
   // What to set aside and what was missed stay as they are, and Pay has the real price.
   expect(above(await phone.text())).toBe(before)
   expect(before).toContain('Missed\nWater\nDue 15 Dec\n100.000')
@@ -120,7 +118,21 @@ it('comparing bills: the menu can add the buffer to every view of Coming up, and
   expect(await phone.value('Amount')).toBe('400.000')
   await phone.back()
   await switchBuffer(phone)
-  await phone.see('Internet\nDue 5 Jan\n+10%\n4.800.000\nper year')
+  await phone.see('Internet\nDue 5 Jan\n4.800.000\nper year')
+  expect(await phone.text()).not.toContain('%')
+})
+
+it('a visit to Settings: Coming up still shows what was chosen, until the app is opened again', async () => {
+  const phone = await phoneWithInternet()
+  await setDefault(phone, '10')
+  await showAmounts(phone, 'Per year')
+  await switchBuffer(phone)
+  await phone.tap('Settings')
+  await phone.see('Default buffer')
+  await phone.back()
+  await phone.see('Per year\nInternet\nDue 5 Jan\n4.800.000')
+  await phone.reload()
+  await phone.see('As billed + buffer\nInternet\nDue 5 Jan\n+10%\n440.000')
 })
 
 it('the menu for amounts: a tap beside it only closes it', async () => {
@@ -141,10 +153,7 @@ it('large text: a price with its buffer stays inside its row, also beside Pay', 
   await setDefault(phone, '100')
   await phone.see('+100%')
   await phone.read(`void (document.documentElement.style.fontSize = '200%')`)
-  await switchBuffer(phone)
   expect(await phone.read<number>('document.documentElement.scrollWidth')).toBe(360)
-  await switchBuffer(phone)
-  await phone.see('+100%')
   const outside = await phone.read<string[]>(`[...document.querySelectorAll('.bills .row')]
     .filter((row) => [...row.querySelectorAll('.amount, .amount span')]
       .some((part) => part.getBoundingClientRect().left < row.getBoundingClientRect().left - 1

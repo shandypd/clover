@@ -239,8 +239,25 @@ export function withTerms(
 }
 
 /**
+ * The stored prices once the next due date moves from `due` to `next`. The one in use moves along to
+ * an earlier day. Those for later due dates stay for them, and count for `next` once it is that late.
+ */
+function movedPrices({ changes }: Recurring, due: string, next: string, everyMonths: number) {
+  // The due dates after it move by as many months, less the whole periods that are skipped.
+  const moved = (monthOf(next) - monthOf(due)) % everyMonths
+  return changes.map((change): PriceChange => {
+    const { from, knownFrom = from } = change
+    if (from <= due) return next < from ? { ...change, from: next, knownFrom } : change
+    // From the first of the month, as its due date may now be on an earlier day.
+    const { first } = periodRange(monthAt(monthOf(from) + moved))
+    return { ...change, from: first, knownFrom }
+  })
+}
+
+/**
  * An edit of what is due next: its date, which moves from `due` to `next`, and its terms. A fix
- * corrects the price in use first, so that moving the date as well leaves older prices alone.
+ * corrects the price in use first, so that moving the date as well leaves older prices alone. With
+ * the same terms only the date moves, and prices already set for later due dates stay.
  */
 export function withNext(
   bill: Recurring,
@@ -251,15 +268,16 @@ export function withNext(
   how: How,
   today: string,
 ): Recurring {
-  if (next === due && sameTerms(termsAt(bill, payments, due), terms)) return bill
-  const priced = how === 'fix' ? withTerms(bill, payments, due, terms, 'fix', today) : bill
-  // A price for the due date moved to an earlier day is still for it.
-  const changes = priced.changes.map((change) => {
-    const { from, knownFrom = from } = change
-    return next < from && from <= due ? { ...change, from: next, knownFrom } : change
-  })
-  const moved = next === due ? priced : { ...priced, firstDue: next, changes }
-  return withTerms(moved, payments, next, terms, 'new', today)
+  const samePrice = sameTerms(termsAt(bill, payments, due), terms)
+  if (next === due && samePrice) return bill
+  const priced =
+    how === 'fix' && !samePrice ? withTerms(bill, payments, due, terms, 'fix', today) : bill
+  const { everyMonths } = termsAt(priced, payments, due)
+  const moved =
+    next === due
+      ? priced
+      : { ...priced, firstDue: next, changes: movedPrices(priced, due, next, everyMonths) }
+  return samePrice ? moved : withTerms(moved, payments, next, terms, 'new', today)
 }
 
 /**

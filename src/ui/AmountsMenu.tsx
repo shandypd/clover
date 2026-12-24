@@ -4,6 +4,12 @@ import { useRef } from 'react'
 /** The months to show every amount for, or null for each as it is billed. */
 export type Per = 1 | 12 | null
 
+/** What the amounts of Coming up are for, and whether they include each bill's buffer. */
+export interface Shown {
+  readonly per: Per
+  readonly buffered: boolean
+}
+
 const CHOICES: readonly { per: Per; label: string }[] = [
   { per: null, label: 'As billed' },
   { per: 1, label: 'Per month' },

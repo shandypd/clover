@@ -14,7 +14,7 @@ export function BillRow(props: {
   name: string
   detail?: ReactNode
   figure: Money
-  /** The percentage saved on top of the figure, beside it. */
+  /** The percentage that the figure includes, beside it. */
   buffer?: number
   /** The widest figure among those with a buffer, so that their percentages line up. */
   widest?: string

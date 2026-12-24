@@ -15,6 +15,7 @@ import {
   termsAt,
   usualCost,
   type Due,
+  duesCovered,
   withNext,
   withTerms,
 } from './recurring.ts'
@@ -419,6 +420,27 @@ describe('any history', () => {
             expect(share(edited, month)).toEqual(share(before, month))
           }
         }
+      }
+    }),
+  )
+
+  it(
+    'keeps every price when only the next due date moves within its month, there and back',
+    inEvery((all, random) => {
+      for (const one of all.recurring.filter(({ deletedAt }) => deletedAt === null)) {
+        const payments = all.payments.filter(
+          ({ billId, deletedAt }) => billId === one.id && deletedAt === null,
+        )
+        const due = nextDue(one, payments)
+        const next = `${due.slice(0, 8)}${10 + random(18)}`
+        const move = (bill: Recurring, from: string, to: string) =>
+          withNext(bill, payments, from, to, termsAt(bill, payments, from), 'new', TODAY)
+        /** The prices of the due dates from one on, for as long as others were set before. */
+        const prices = (bill: Recurring, from: string) =>
+          duesCovered(bill, payments, { due: from, months: 36 }).map(({ terms }) => terms)
+        const moved = move(one, due, next)
+        expect(prices(moved, next)).toEqual(prices(one, due))
+        expect(prices(move(moved, next, due), due)).toEqual(prices(one, due))
       }
     }),
   )

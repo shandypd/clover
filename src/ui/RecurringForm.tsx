@@ -10,7 +10,15 @@ import { formatDigits, money, parseRupiah } from '../domain/money.ts'
 import { periodOf } from '../domain/period.ts'
 import { newestFirst } from '../domain/order.ts'
 import type { Payment, Recurring } from '../domain/records.ts'
-import { countsFrom, nextDue, termsAt, withNext, type Due } from '../domain/recurring.ts'
+import {
+  countsFrom,
+  lastPayment,
+  nextDue,
+  termsAt,
+  withNext,
+  type Due,
+} from '../domain/recurring.ts'
+import { paidUntilText } from '../domain/rules.ts'
 import { AmountInput, DateField, Errors, Field, Switch } from './fields.tsx'
 import { DialogActions } from './Modal.tsx'
 import { FormError, amountText, readAmount, readBuffer, text } from './formInput.ts'
@@ -80,6 +88,11 @@ export function RecurringForm(props: {
       let draft: RecurringDraft
       const lastPaid = text(form, 'lastPaid')
       if (bill && due) {
+        const last = lastPayment(bill, props.payments)
+        // The first due date once it is paid. The bill still has it, so saving would see no change.
+        if (last && next !== due && next === bill.firstDue) {
+          throw new FormError(paidUntilText(last.due))
+        }
         const terms = { amount: price, everyMonths }
         const priced = withNext(bill, props.payments, due, next, terms, how, today)
         const { startDate, firstDue, changes } = priced

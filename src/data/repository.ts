@@ -16,7 +16,7 @@ import {
 } from '../domain/records.ts'
 import { monthOf } from '../domain/period.ts'
 import { dueBefore, lastPayment, nextDue } from '../domain/recurring.ts'
-import { covers, isFuture, showDate } from '../domain/rules.ts'
+import { covers, isFuture, paidUntilText, showDate } from '../domain/rules.ts'
 import type { CloverDatabase } from './db.ts'
 
 interface Stored {
@@ -169,9 +169,8 @@ export const saveRecurring = (
   save(db, 'recurring', recurringSchema, id, draft, seen, async (existing) => {
     if (!existing || draft.firstDue === existing.firstDue) return
     const last = lastPayment(existing, await db.payments.toArray())
-    if (!last || draft.firstDue > last.due) return
-    // The last payment given when adding the bill has a due date the user never typed, so it follows.
-    if (last.due === dueBefore(existing)) {
+    // A due date that the user never typed follows.
+    if (last?.dueFilledIn) {
       await save(
         db,
         'payments',
@@ -182,7 +181,7 @@ export const saveRecurring = (
       )
       return
     }
-    throw new Error(`Next due must be after ${showDate(last.due)}, which is already paid`)
+    if (last && draft.firstDue <= last.due) throw new Error(paidUntilText(last.due))
   })
 
 /**
@@ -201,6 +200,7 @@ export const addPaidBill = (db: CloverDatabase, draft: RecurringDraft, lastPaid:
       amount: draft.amount,
       billId,
       due: dueBefore(draft),
+      dueFilledIn: true,
       months: draft.everyMonths,
       setsPrice: false,
       note: draft.name,

@@ -6,13 +6,6 @@ works is in the code and its tests.
 ## Next: the first release, by 31 December 2026
 
 - [ ] The enhancements the user still wants, one at a time. To be listed here once agreed
-- [ ] Three faults that lose or misstate data, found by a review. Each needs a test that fails first:
-  - Moving "Next due" onto a paid date, after it was moved and moved back, changes the real payment instead of
-    being refused (`saveRecurring` takes it for the one made up when adding the bill).
-  - Moving only "Next due" deletes a price already set for later due dates, as when a payment before it was
-    deleted (`withNext`).
-  - Saving a payment unchanged, once its bill was renamed, counts as an edit. A later import can then drop a
-    real correction from the other device (`PayForm` writes the new name).
 - [ ] The user tries the app on the phone, with offline use and Add to home screen
 - [ ] Settle how a release works (see "Open questions")
 - [ ] No more features, then one full `qa` on the finished app, and publish. Ask first
@@ -52,11 +45,11 @@ deletion, and keeping a half-typed form over a reload.
 - A bill that was missed several times has one row, and one payment catches up on all of it.
 - "Coming up" is for knowing what each bill costs and comparing them, and suggests nothing about setting
   aside. So its amounts per month are averages, and may differ from the green card.
-- It opens on the full price, since that is what will be paid. A quiet menu beside the heading shows every
-  amount per month or per year instead, and can include each bill's buffer. The percentage beside an amount
-  means that it is not included yet, so it goes once it is, and the menu then says "+ buffer". Neither choice
-  is remembered or changes anything else on the page. A wide switch, and a toggle of its own for the buffer,
-  drew too much attention.
+- It opens on the full price as billed, with the buffer of each bill that has one. A quiet menu beside the
+  heading shows every amount per month or per year instead, and can leave the buffer out. The percentage
+  shows beside each amount that includes it, and the menu says "+ buffer". Both choices stay until the app is
+  opened again, and neither changes anything else on the page. A wide switch, and a toggle of its own for
+  the buffer, drew too much attention.
 - What a bill asks this month is on the green card and in the bill, not on its row.
 - A tap on a bill opens it on Edit, and a swipe to the left on Pay. Both are tabs of one sheet, and Save is
   for the tab in sight. A green bar marks what to pay now, missed or due this month, and hints at the swipe.
@@ -71,6 +64,8 @@ deletion, and keeping a half-typed form over a reload.
   the user chooses to save for the next one like it.
 - A new price never changes what past months asked. The rest is spread over the months left, so that the
   months add up to the price. Fixing a mistake corrects the past months too.
+- Moving only the next due date keeps a price already set for later ones. Moved as late as those, the next
+  one costs that price too.
 - A price set by a payment is read from that payment, so correcting or deleting it corrects the price.
 - Another amount in Pay, higher or lower, becomes the price of the next ones unless unticked, also for a
   missed bill. Several missed ones paid together leave the price alone.
@@ -110,7 +105,10 @@ deletion, and keeping a half-typed form over a reload.
 - An amount too large to store says "enter whole rupiah" when it is whole.
 - "Paid. Next due today" shows on an unpaid bill when the app stayed open since its last payment.
 - In Edit bill, the figures at the top follow a changed buffer only once it is saved.
+- At the largest text size (200%), Settings is a little wider than the screen, because of its heading.
 - At the largest text size (200%), Delete in a bill or a payment is off the screen, left of Cancel.
 - The second of two quick taps on a bill lands in a field of the sheet that opens, and changes nothing.
 - In dark, the chosen half of a switch, such as Pay and Edit, stands out less than in light.
 - Typing something and undoing it still asks before leaving it.
+- A yearly bill overdue by months shows "Due 10 Jun" both under Missed and under Coming up, with no year.
+- Why a bill was not saved stands below its payment history, far from the field, and stays until the next Save.

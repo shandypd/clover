@@ -90,14 +90,15 @@ export function PayForm(props: {
     void attempt(async () => {
       const paid = readAmount(form, 'amount', 'Amount')
       if (!paid) throw new FormError('Enter: Amount')
-      const fields = { date: text(form, 'date'), amount: paid, billId: bill?.id ?? '', note: name }
+      const typedIn = { date: text(form, 'date'), amount: paid }
       if (saved) {
-        // A correction keeps whether it set the price, and how often the bill comes.
-        const { billId, setsPrice, everyMonths } = saved
+        // A correction keeps the rest, also the name the bill had, or it would count as an edit.
+        const { setsPrice, everyMonths } = saved
         const link = withMonths({ due, setsPrice, months: saved.months, everyMonths }, months)
-        await savePayment(db, saved.id, { ...fields, billId, ...link }, saved.updatedAt)
+        await savePayment(db, saved.id, { ...saved, ...typedIn, ...link }, saved.updatedAt)
       } else {
-        props.onPaid?.(await savePayment(db, null, { ...fields, due, months, setsPrice: keep }))
+        const link = { billId: fresh.bill.id, note: name, due, months, setsPrice: keep }
+        props.onPaid?.(await savePayment(db, null, { ...typedIn, ...link }))
       }
     })
   }

@@ -209,6 +209,19 @@ describe('paying a bill', () => {
     await saveRecurring(laptop, id, { ...carTax, firstDue: '2028-03-01' })
   })
 
+  it('refuses that too once the next due date was moved and moved back', async () => {
+    const monthly = { ...carTax, firstDue: '2026-12-05', everyMonths: 1 }
+    const id = await saveRecurring(laptop, null, monthly)
+    await savePayment(laptop, null, { ...carTaxPaid(id), due: '2026-12-05', months: 1 })
+    for (const firstDue of ['2027-01-10', '2027-01-05']) {
+      await saveRecurring(laptop, id, { ...monthly, firstDue })
+    }
+    await expect(saveRecurring(laptop, id, { ...monthly, firstDue: '2026-12-03' })).rejects.toThrow(
+      'Next due must be after 5 Dec, which is already paid',
+    )
+    expect((await readRecords(laptop)).payments).toMatchObject([{ due: '2026-12-05' }])
+  })
+
   it('refuses a correction that would cover a due date paid since', async () => {
     const internet = { ...carTax, name: 'Internet', firstDue: '2026-10-05', everyMonths: 1 }
     const id = await saveRecurring(laptop, null, { ...internet, amount: money(300_000) })
@@ -305,6 +318,19 @@ describe('adding a bill paid before', () => {
     const plan = setAside(all, '2026-11-20')
     expect(plan.dues.map(({ due }) => due)).toEqual(['2026-11-30', '2027-11-30'])
     expect(plan.dues[0]).toMatchObject({ overdue: false, saving: { from: '2025-11-01' } })
+  })
+
+  it('moves its last payment along both ways, until another is paid', async () => {
+    const id = await addPaidBill(laptop, carTax2027, '2026-03-10')
+    const dues = async (firstDue: string) => {
+      await saveRecurring(laptop, id, { ...carTax2027, firstDue })
+      return (await readRecords(laptop)).payments.map(({ due }) => due).sort()
+    }
+    expect(await dues('2026-03-10')).toEqual(['2025-03-10'])
+    expect(await dues('2027-08-20')).toEqual(['2026-08-20'])
+    expect(await dues('2027-03-10')).toEqual(['2026-03-10'])
+    await savePayment(laptop, null, { ...carTaxPaid(id), due: '2027-03-10' })
+    expect(await dues('2028-04-10')).toEqual(['2026-03-10', '2027-03-10'])
   })
 
   it('refuses a last payment after today, or not before the next due date', async () => {

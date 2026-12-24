@@ -400,6 +400,71 @@ describe('a new price', () => {
     })
   })
 
+  describe('for later due dates, while an earlier one is unpaid again', () => {
+    // 400.000 from the one after 5 January on, made known in December.
+    const later = (everyMonths: number, from: string): Recurring => ({
+      ...internet,
+      firstDue: '2027-01-05',
+      amount: money(300_000),
+      everyMonths,
+      changes: [{ from, knownFrom: '2026-12-24', amount: money(400_000), everyMonths, setAt: 5 }],
+    })
+    const prices = (one: Recurring, dues: string[]) =>
+      dues.map((due) => termsAt(one, [], due).amount.amount)
+    const move = (one: Recurring, next: string) => {
+      const terms = { amount: money(300_000), everyMonths: one.everyMonths }
+      return withNext(one, [], '2027-01-05', next, terms, 'new', '2026-12-24')
+    }
+
+    it('stays when only the next due date moves, and is saved for as before', () => {
+      const one = later(1, '2027-02-05')
+      for (const next of ['2027-01-07', '2027-01-03']) {
+        const moved = move(one, next)
+        const day = next.slice(8)
+        expect(prices(moved, [next, `2027-02-${day}`, `2027-03-${day}`]), next).toEqual([
+          300_000, 400_000, 400_000,
+        ])
+        for (const today of ['2026-12-24', '2027-01-02']) {
+          const asks = (some: Recurring) => setAside(plan([some]), today).monthly
+          expect(asks(moved), `${next} on ${today}`).toEqual(asks(one))
+        }
+        expect(setAside(plan([moved]), '2027-01-02').monthly).toEqual(money(400_000))
+      }
+    })
+
+    it('counts for the same ones when they come every 3 months and move to another month', () => {
+      const quarterly = later(3, '2027-04-05')
+      const earlier = move(quarterly, '2026-12-28')
+      expect(prices(earlier, ['2026-12-28', '2027-03-28'])).toEqual([300_000, 400_000])
+      const after = move(quarterly, '2027-02-05')
+      expect(prices(after, ['2027-02-05', '2027-05-05'])).toEqual([300_000, 400_000])
+    })
+
+    it('counts for the next one too once that is as late, and is not lost when it moves back', () => {
+      for (const [one, next, following] of [
+        [later(1, '2027-02-05'), '2027-03-05', ['2027-02-05', '2027-03-05']],
+        [later(3, '2027-04-05'), '2027-05-05', ['2027-04-05', '2027-07-05']],
+      ] as const) {
+        const skipped = move(one, next)
+        expect(prices(skipped, [next])).toEqual([400_000])
+        const terms = termsAt(skipped, [], next)
+        const back = withNext(skipped, [], next, '2027-01-05', terms, 'new', '2026-12-24')
+        expect(prices(back, [...following])).toEqual([400_000, 400_000])
+      }
+    })
+
+    it('stays when a payment set it', () => {
+      const one = { ...internet, firstDue: '2026-10-05', amount: money(300_000) }
+      const november = paid(one, '2026-11-05', { amount: money(400_000), setsPrice: true })
+      expect(nextDue(one, [november])).toBe('2026-10-05')
+      const terms = termsAt(one, [november], '2026-10-05')
+      const moved = withNext(one, [november], '2026-10-05', '2026-12-05', terms, 'new', TODAY)
+      for (const due of ['2026-12-05', '2027-01-05']) {
+        expect(termsAt(moved, [november], due).amount).toEqual(money(400_000))
+      }
+    })
+  })
+
   it('wins over every older one, also one from a clock that ran ahead', () => {
     const ahead = Date.parse('2090-01-01')
     const january = paid(internet, '2027-01-20', {

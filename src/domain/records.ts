@@ -103,6 +103,8 @@ export const paymentSchema = z.strictObject({
   amount: positiveMoney,
   billId: z.string().min(1),
   due: day('Due date'),
+  /** Made when adding the bill, for a due date that was worked out and not typed by the user. */
+  dueFilledIn: z.literal(true).optional(),
   months: monthCount,
   setsPrice: z.boolean(),
   everyMonths: monthCount.optional(),
