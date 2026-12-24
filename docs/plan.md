@@ -6,6 +6,13 @@ works is in the code and its tests.
 ## Next: the first release, by 31 December 2026
 
 - [ ] The enhancements the user still wants, one at a time. To be listed here once agreed
+- [ ] Three faults that lose or misstate data, found by a review. Each needs a test that fails first:
+  - Moving "Next due" onto a paid date, after it was moved and moved back, changes the real payment instead of
+    being refused (`saveRecurring` takes it for the one made up when adding the bill).
+  - Moving only "Next due" deletes a price already set for later due dates, as when a payment before it was
+    deleted (`withNext`).
+  - Saving a payment unchanged, once its bill was renamed, counts as an edit. A later import can then drop a
+    real correction from the other device (`PayForm` writes the new name).
 - [ ] The user tries the app on the phone, with offline use and Add to home screen
 - [ ] Settle how a release works (see "Open questions")
 - [ ] No more features, then one full `qa` on the finished app, and publish. Ask first
@@ -43,8 +50,14 @@ deletion, and keeping a half-typed form over a reload.
 - The green card shows what each bill asks this month, so that the bills add up to the figure. The target
   under it includes this month. Percentages were tried and dropped.
 - A bill that was missed several times has one row, and one payment catches up on all of it.
-- "Coming up" shows the full price, since that is what will be paid. What a bill asks this month is on the
-  green card and in the bill, not on its row. A toggle to monthly amounts was dropped.
+- "Coming up" is for knowing what each bill costs and comparing them, and suggests nothing about setting
+  aside. So its amounts per month are averages, and may differ from the green card.
+- It opens on the full price, since that is what will be paid. A quiet menu beside the heading shows every
+  amount per month or per year instead, and can include each bill's buffer. The percentage beside an amount
+  means that it is not included yet, so it goes once it is, and the menu then says "+ buffer". Neither choice
+  is remembered or changes anything else on the page. A wide switch, and a toggle of its own for the buffer,
+  drew too much attention.
+- What a bill asks this month is on the green card and in the bill, not on its row.
 - A tap on a bill opens it on Edit, and a swipe to the left on Pay. Both are tabs of one sheet, and Save is
   for the tab in sight. A green bar marks what to pay now, missed or due this month, and hints at the swipe.
 

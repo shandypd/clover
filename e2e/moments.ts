@@ -57,6 +57,21 @@ export async function addBill(
   await phone.closed()
 }
 
+/** Chooses what the amounts of Coming up are for, such as "Per month". */
+export async function showAmounts(phone: Phone, choice: string) {
+  await phone.tap('Show amounts')
+  await phone.tap(choice)
+  await phone.closed()
+}
+
+/** Includes the buffer in the amounts of Coming up, or leaves it out again. */
+export async function switchBuffer(phone: Phone) {
+  await phone.tap('Show amounts')
+  await phone.tap('Include buffer')
+  await phone.back()
+  await phone.closed()
+}
+
 /** Opens a bill on Pay, by tapping its row. The missed one, when it is also coming up. */
 export async function openPay(phone: Phone, name: string) {
   await phone.tap(name)

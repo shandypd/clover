@@ -2,15 +2,16 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Repeat } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { db, readRecords } from '../data/db.ts'
-import { defaultBuffer } from '../domain/buffer.ts'
+import { defaultBuffer, withBuffer } from '../domain/buffer.ts'
 import { rowsOf, type Row } from '../domain/dueRows.ts'
 import { missedOf, toPay, type ToPay } from '../domain/missed.ts'
-import { formatDigits } from '../domain/money.ts'
+import { formatDigits, type Money } from '../domain/money.ts'
 import type { Payment, Recurring } from '../domain/records.ts'
-import { setAside } from '../domain/recurring.ts'
+import { costOf, setAside, type Due } from '../domain/recurring.ts'
+import { AmountsMenu, type Per } from './AmountsMenu.tsx'
 import { BillRow } from './BillRow.tsx'
 import { BillSheet, type BillTab } from './BillSheet.tsx'
-import { dueDay, endText, oftenLabel, unbroken } from './format.ts'
+import { dueDay, endText, perText, unbroken } from './format.ts'
 import { ListText } from './ListText.tsx'
 import { MissedCard } from './MissedCard.tsx'
 import { Modal } from './Modal.tsx'
@@ -34,6 +35,9 @@ export function BillsView({ today }: { today: string }) {
   const [saved, setSaved] = useState<{ id: string } | null>(null)
   /** The id of a payment just made. The row of its bill says so until something else is opened. */
   const [paidId, setPaidId] = useState<string | null>(null)
+  const [per, setPer] = useState<Per>(null)
+  /** Whether the amounts of Coming up include each bill's buffer. */
+  const [buffered, setBuffered] = useState(false)
   const records = useLiveQuery(() => readRecords(db))
   useEffect(() => {
     if (!saved) return
@@ -67,7 +71,9 @@ export function BillsView({ today }: { today: string }) {
     records.recurring.find(({ id }) => id === billId)?.name ?? note
   const rows = rowsOf(plan.dues, today)
   const missed = missedOf(plan.dues)
-  const widest = longest(rows.filter(({ due }) => due.buffer > 0))
+  const withBuffers = rows.filter(({ due }) => due.buffer > 0)
+  // Only what is not in the amount yet stands beside it.
+  const widest = buffered ? '' : longest(withBuffers, per)
 
   return (
     <>
@@ -84,12 +90,22 @@ export function BillsView({ today }: { today: string }) {
           )}
           {rows.length > 0 && (
             <section>
-              <h2>Coming up</h2>
+              <div className="coming-head">
+                <h2>Coming up</h2>
+                <AmountsMenu
+                  per={per}
+                  onPer={setPer}
+                  buffered={withBuffers.length > 0 ? buffered : null}
+                  onBuffered={setBuffered}
+                />
+              </div>
               <ul className="bills">
                 {rows.map((row) => (
                   <DueRow
                     key={row.due.bill.id}
                     {...row}
+                    per={per}
+                    buffered={buffered}
                     widest={widest}
                     // While more of it is missed, its row above says so.
                     paid={
@@ -172,18 +188,24 @@ export function BillsView({ today }: { today: string }) {
   )
 }
 
+/** An amount of a due date, or what it comes to over some months, on average. */
+const amountPer = (amount: Money, { everyMonths }: Due, per: Per): Money =>
+  per === null ? amount : costOf({ amount, everyMonths }, per)
+
 /** As long as 10.000.000. A longer one would leave the other rows too little room for their names. */
 const LINED_UP = 10
 
-/** The longest price among some rows, as it is shown, to line up the others with. */
-const longest = (rows: readonly Row[]) =>
+/** The longest amount among some rows, as it is shown, to line up the others with. */
+const longest = (rows: readonly Row[], per: Per) =>
   rows
-    .map(({ due }) => formatDigits(due.price))
-    .filter((price) => price.length <= LINED_UP)
-    .reduce((most, price) => (price.length > most.length ? price : most), '')
+    .map(({ due }) => formatDigits(amountPer(due.price, due, per)))
+    .filter((amount) => amount.length <= LINED_UP)
+    .reduce((most, amount) => (amount.length > most.length ? amount : most), '')
 
 function DueRow(
   props: Row & {
+    per: Per
+    buffered: boolean
     widest: string
     paid: Payment | null
     today: string
@@ -191,7 +213,7 @@ function DueRow(
     onPay: () => void
   },
 ) {
-  const { due, payNow, paid, today } = props
+  const { due, payNow, per, buffered, paid, today } = props
   const { bill, price, buffer, everyMonths } = due
   const day = unbroken(due.due === today ? 'today' : dueDay(due.due, today))
   return (
@@ -199,10 +221,10 @@ function DueRow(
       entry={paid?.id ?? bill.id}
       name={bill.name}
       detail={paid ? `Paid. Next due ${day}` : `Due ${day}`}
-      figure={price}
-      buffer={buffer}
+      figure={amountPer(buffered ? withBuffer(price, buffer) : price, due, per)}
+      buffer={buffered ? 0 : buffer}
       widest={props.widest}
-      often={oftenLabel(everyMonths).toLowerCase()}
+      period={perText(per ?? everyMonths)}
       payNow={payNow}
       onEdit={props.onEdit}
       onPay={props.onPay}

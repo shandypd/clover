@@ -3,7 +3,7 @@ import { owedInAll, type Missed } from '../domain/missed.ts'
 import { formatDigits } from '../domain/money.ts'
 import type { Payment, Recurring } from '../domain/records.ts'
 import { BillRow } from './BillRow.tsx'
-import { missedDay, oftenLabel } from './format.ts'
+import { missedDay, perText } from './format.ts'
 
 /** Bills in sight before Show all. */
 const SHOWN = 3
@@ -35,7 +35,7 @@ export function MissedCard(props: {
             name={one.bill.name}
             detail={sinceText(one, one.bill.id === paid?.billId, today)}
             figure={one.owed}
-            often={whatFor(one)}
+            period={whatFor(one)}
             payNow
             onEdit={() => props.onEdit(one.bill)}
             onPay={() => props.onPay(one.bill)}
@@ -57,6 +57,6 @@ function sinceText({ dues }: Missed, paid: boolean, today: string) {
   return `${dues.length > 1 ? 'Since' : 'Due'} ${day}`
 }
 
-/** What the figure is for: how often the bill comes, as in Coming up, or how many payments. */
+/** What the figure is for: the time it covers, as in Coming up, or how many payments. */
 const whatFor = ({ dues }: Missed) =>
-  dues.length > 1 ? `${dues.length} payments` : oftenLabel(dues[0]?.everyMonths ?? 1).toLowerCase()
+  dues.length > 1 ? `${dues.length} payments` : perText(dues[0]?.everyMonths ?? 1)

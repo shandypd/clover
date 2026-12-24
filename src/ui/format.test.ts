@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { dayBeforeThis, dueDay, endText, missedText, periodShort } from './format.ts'
+import { dayBeforeThis, dueDay, endText, missedText, periodShort, perText } from './format.ts'
 
 describe('formatting', () => {
   it('knows the day before, across months and years', () => {
@@ -31,6 +31,15 @@ describe('formatting', () => {
     expect(endText('2026-12-21', today)).toBe('Ends today')
     expect(endText('2027-02-15', today)).toBe('Ends 15 Feb')
   })
+})
+
+it('says what time an amount is for', () => {
+  expect([1, 3, 12, 24].map(perText)).toEqual([
+    'per month',
+    'per 3 months',
+    'per year',
+    'per 24 months',
+  ])
 })
 
 it('says how many payments were missed, and since when, with the year from 11 months ago', () => {

@@ -18,14 +18,14 @@ export function BillRow(props: {
   buffer?: number
   /** The widest figure among those with a buffer, so that their percentages line up. */
   widest?: string
-  /** Below the figure. */
-  often?: string
+  /** Below the figure: the time it is for, or how many payments. */
+  period?: string
   /** Missed, or due this month. */
   payNow: boolean
   onEdit: () => void
   onPay: () => void
 }) {
-  const { name, detail, buffer, widest = '', often, payNow } = props
+  const { name, detail, buffer, widest = '', period, payNow } = props
   const figure = formatDigits(props.figure)
   // Those that line up also get smaller together.
   const room = buffer && widest.length > figure.length ? widest : figure
@@ -47,7 +47,7 @@ export function BillRow(props: {
           ) : (
             figure
           )}
-          {often && <small>{often}</small>}
+          {period && <small>{period}</small>}
         </span>
       </button>
       <span className="pay-bar" aria-hidden="true">

@@ -14,7 +14,7 @@ import type { Payment, RecordSet } from '../domain/records.ts'
 import { amountFor, perMonth, termsAt, usualCost, withMonths } from '../domain/recurring.ts'
 import { AmountInput, DateField, Errors, Field } from './fields.tsx'
 import { FormError, readAmount, text } from './formInput.ts'
-import { dueDay, missedDay, missedText } from './format.ts'
+import { dueDay, missedDay, missedText, perText } from './format.ts'
 import { DialogActions } from './Modal.tsx'
 import { CoversField } from './recurringFields.tsx'
 import { useSaving } from './useSaving.ts'
@@ -156,7 +156,7 @@ export function PayForm(props: {
                 {formatDigits(
                   perMonth({ amount: withBuffer(amount, buffer), everyMonths: months }),
                 )}{' '}
-                a month. Otherwise saving pauses.
+                {perText(1)}. Otherwise saving pauses.
               </small>
             )}
           </label>

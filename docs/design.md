@@ -81,6 +81,7 @@ Plain, short and kind. Use the words a person would say to a friend.
   exclamation marks, and no praise for something that did not happen.
 - **One thing, one name.** A figure has the same name everywhere, and two that stand together say how they
   differ: "Set aside this month" and "Target". The same time is said the same way, never once as "this month" and once as a date.
+  Beside an amount it is "per month". Only choosing how often a bill comes says "Every month".
 - **Never guilt.** A missed bill says what is due and when, not that it was wrong.
 
 ## Before calling a design done

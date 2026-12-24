@@ -181,6 +181,13 @@ export class Phone {
     await pause(SHEET_MS)
   }
 
+  /** Taps where something of the page is, also when a menu or a sheet lies over the page. */
+  async tapOver(text: string): Promise<void> {
+    const box = await this.#page.getByText(text, { exact: true }).last().boundingBox()
+    if (!box) throw new Error(`"${text}" is not on the screen`)
+    await this.#page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+  }
+
   /**
    * Puts a finger on something and moves it by that much in `ms`, as a thumb does, before lifting
    * it. Named as a button, a text or a field, or "Handle" for the top of the open sheet. Needs a

@@ -70,7 +70,7 @@
   font-size: min(var(--text-body), calc(100cqi / (var(--length) * 0.66)));
 }
 
-/* How often it comes may break in large text, unlike the price above it. */
+/* The time it is for may break in large text, unlike the price above it. */
 .bills .amount small {
   white-space: normal;
 }
@@ -148,6 +148,96 @@ li.due:not(.swiping) > .pay-bar {
     width 0.25s var(--ease),
     background-color 0.25s var(--ease),
     scale 0.12s var(--ease);
+}
+
+/* The heading of Coming up, with the menu for its amounts, which is quieter than both. The menu can be
+   tapped over its full height, without moving the rows down. */
+.coming-head {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  align-items: center;
+  column-gap: 0.75rem;
+  margin-block: -0.625rem -0.375rem;
+}
+
+.amounts-button {
+  anchor-name: --amounts;
+  gap: 0.25rem;
+  min-height: 2.75rem;
+  margin-left: auto;
+  padding: 0 0 0 0.5rem;
+  border: 0;
+  background: none;
+  color: var(--muted);
+  font-size: var(--text-detail);
+  font-weight: inherit;
+}
+
+.amounts-button svg {
+  flex: none;
+  width: 0.875rem;
+  height: 0.875rem;
+}
+
+/* A small list under its button, or above it near the foot of the screen, unlike the sheets, which are
+   dialogs too. */
+dialog.amounts-menu {
+  position-anchor: --amounts;
+  position-try-fallbacks: flip-block;
+  inset: anchor(bottom) anchor(right) auto auto;
+  width: max-content;
+  max-width: calc(100vw - 2rem);
+  margin: 0;
+  padding: 0.375rem;
+  border: 1px solid var(--line);
+  border-radius: 1rem;
+  background: var(--card);
+  box-shadow: var(--lift);
+  transition: none;
+}
+
+dialog.amounts-menu[open] {
+  translate: 0 0;
+}
+
+dialog.amounts-menu::before {
+  content: none;
+}
+
+dialog.amounts-menu::backdrop {
+  background: none;
+}
+
+.amounts-menu button {
+  display: flex;
+  justify-content: flex-start;
+  gap: 0.5rem;
+  width: 100%;
+  padding: 0 1rem 0 0.625rem;
+  border: 0;
+  border-radius: 0.625rem;
+  background: none;
+  font-weight: inherit;
+  text-align: left;
+}
+
+/* The tick keeps its room, so that the names line up. */
+.amounts-menu svg {
+  flex: none;
+  width: 1rem;
+  height: 1rem;
+  color: var(--accent);
+}
+
+.amounts-menu button[aria-pressed='false'] svg {
+  visibility: hidden;
+}
+
+.amounts-menu hr {
+  margin: 0.375rem 0.625rem;
+  border: 0;
+  border-top: 1px solid var(--line);
 }
 
 /* The heading of the Missed card, with all that is owed. */

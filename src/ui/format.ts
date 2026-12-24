@@ -51,6 +51,10 @@ export const periodShort = ({ year, month }: MonthPeriod, today: string) =>
     ? (monthName(year, month).split(' ')[0] ?? '')
     : monthName(year, month)
 
-/** How often a bill comes, such as "Every 3 months". */
+/** The time that an amount is for, such as "per 3 months". */
+export const perText = (months: number) =>
+  months === 1 ? 'per month' : months === 12 ? 'per year' : `per ${months} months`
+
+/** How often a bill comes, such as "Every 3 months". Only for choosing it: beside an amount it is "per". */
 export const oftenLabel = (months: number) =>
   months === 1 ? 'Every month' : months === 12 ? 'Every year' : `Every ${months} months`
