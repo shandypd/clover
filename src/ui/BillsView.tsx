@@ -2,17 +2,17 @@ import { useLiveQuery } from 'dexie-react-hooks'
 import { Repeat } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { db, readRecords } from '../data/db.ts'
-import { defaultBuffer, withBuffer } from '../domain/buffer.ts'
+import { bufferOf, defaultBuffer, withBuffer } from '../domain/buffer.ts'
 import { rowsOf, type Row } from '../domain/dueRows.ts'
-import { missedOf, missedWithout, toPay, type ToPay } from '../domain/missed.ts'
+import { booksOf, costOf, setAside, type Books, type Due } from '../domain/dues.ts'
+import { missedOf } from '../domain/missed.ts'
 import { formatDigits, type Money } from '../domain/money.ts'
-import type { Payment, Recurring } from '../domain/records.ts'
-import { costOf, setAside, type Due } from '../domain/recurring.ts'
-import { isTopUp } from '../domain/topUps.ts'
+import type { Bill, Payment, RecordSet } from '../domain/records.ts'
 import { AmountsMenu, type Per, type Shown } from './AmountsMenu.tsx'
 import { BillRow } from './BillRow.tsx'
 import { BillSheet, type BillTab } from './BillSheet.tsx'
-import { dueDay, endText, perText, unbroken } from './format.ts'
+import { dueDay, endText, missedDay, perText, unbroken } from './format.ts'
+import { LeftForm } from './LeftForm.tsx'
 import { ListText } from './ListText.tsx'
 import { MissedCard } from './MissedCard.tsx'
 import { Modal } from './Modal.tsx'
@@ -27,9 +27,18 @@ import { TopUpForm } from './TopUpForm.tsx'
 
 type Open =
   | { kind: 'add' }
-  /** With what to pay as it was then, since that changes as soon as it is paid. */
-  | { kind: 'bill'; bill: Recurring; paying: ToPay | null; tab: BillTab; round: number }
+  /** The bill as it was then, since what to pay changes as soon as it is paid. */
+  | { kind: 'bill'; books: Books; dues: readonly Due[]; tab: BillTab; round: number }
   | null
+
+/** What is on top of the sheet of a bill. */
+type OnTop = { kind: 'payment'; payment: Payment } | { kind: 'left' } | null
+
+/** A bill and what is unpaid of it. */
+const openedBill = (records: RecordSet, bill: Bill, today: string) => ({
+  books: booksOf(records, bill, today),
+  dues: setAside(records, today).dues.filter((due) => due.bill.id === bill.id),
+})
 
 /** Bills that come back, and what to set aside for them each month. */
 export function BillsView(props: {
@@ -41,8 +50,8 @@ export function BillsView(props: {
   const { today, onShown } = props
   const { per, buffered } = props.shown
   const [open, setOpenSheet] = useState<Open>(null)
-  /** A payment to correct, on top of the sheet of its bill. */
-  const [correcting, setCorrecting] = useState<Payment | null>(null)
+  /** A payment, or what is left to pay, to correct on top of the sheet of its bill. */
+  const [onTop, setOnTop] = useState<OnTop>(null)
   /** A bill just saved, or its new payment, to bring its row into sight. Each time a new one. */
   const [saved, setSaved] = useState<{ id: string } | null>(null)
   /** The id of a payment just made, to find the row of its bill by once that counts it. */
@@ -61,7 +70,7 @@ export function BillsView(props: {
 
   const plan = setAside(records, today)
   const shown = new Set(plan.dues.map(({ bill }) => bill.id))
-  const ended = records.recurring.filter((bill) => bill.deletedAt === null && !shown.has(bill.id))
+  const ended = records.bills.filter((bill) => bill.deletedAt === null && !shown.has(bill.id))
   const close = () => setOpenSheet(null)
   // Once it is read back, as its row may move then.
   const paid = records.payments.find(({ id }) => id === paidId) ?? null
@@ -71,38 +80,34 @@ export function BillsView(props: {
     setSaved({ id })
     void readRecords(db).then((now) => notify(...paidNotice(now, id, today)))
   }
-  const onCorrected = (title: string, { billId }: Payment) =>
+  const onCorrected = (title: string, billId: string) =>
     void readRecords(db).then((now) => notify(title, standing(now, billId, today)))
   const onBillSaved = (id: string, done: 'added' | 'saved') => {
     setSaved({ id })
-    void readRecords(db).then(({ recurring }) =>
-      notify(`${recurring.find((bill) => bill.id === id)?.name ?? 'Bill'} ${done}`),
+    void readRecords(db).then(({ bills }) =>
+      notify(`${bills.find((bill) => bill.id === id)?.name ?? 'Bill'} ${done}`),
     )
   }
   const add = () => setOpen({ kind: 'add' })
-  const duesOf = (bill: Recurring) => plan.dues.filter((due) => due.bill.id === bill.id)
-  const openOn = (tab: BillTab) => (bill: Recurring) =>
-    setOpen({ kind: 'bill', bill, paying: toPay(duesOf(bill)), tab, round: 0 })
+  const openOn = (tab: BillTab) => (bill: Bill) =>
+    setOpen({ kind: 'bill', ...openedBill(records, bill, today), tab, round: 0 })
   const [pay, edit] = [openOn('pay'), openOn('edit')]
   /** The sheet of the bill below starts again, with what was typed there dropped. */
-  const restart = (paying: (now: ToPay | null) => ToPay | null) =>
-    setOpenSheet((now) =>
-      now?.kind === 'bill' ? { ...now, paying: paying(now.paying), round: now.round + 1 } : now,
-    )
-  const correct = (payment: Payment) => {
-    restart((now) => now)
-    setCorrecting(payment)
+  const correct = (next: OnTop) => {
+    setOpenSheet((now) => (now?.kind === 'bill' ? { ...now, round: now.round + 1 } : now))
+    setOnTop(next)
   }
   /** Read again first, as the page may not have what was just saved yet. */
-  const corrected = async ({ billId }: Payment) => {
-    const { dues } = setAside(await readRecords(db), today)
-    restart(() => toPay(dues.filter(({ bill }) => bill.id === billId)))
-    setCorrecting(null)
+  const corrected = async (billId: string) => {
+    const now = await readRecords(db)
+    const bill = now.bills.find(({ id }) => id === billId)
+    setOpenSheet((sheet) =>
+      sheet?.kind === 'bill' && bill
+        ? { ...sheet, ...openedBill(now, bill, today), round: sheet.round + 1 }
+        : sheet,
+    )
+    setOnTop(null)
   }
-  /** The name it has now, or had when it was paid once the bill is gone. */
-  const nameOf = ({ billId, note }: Payment) =>
-    records.recurring.find(({ id }) => id === billId)?.name ?? note
-  const without = correcting && missedWithout(records, correcting, today)
   const rows = rowsOf(plan.dues, today)
   const missed = missedOf(plan.dues)
   const withBuffers = rows.filter(({ due }) => due.buffer > 0)
@@ -147,6 +152,7 @@ export function BillsView(props: {
                         ? null
                         : paidOf(row.due.bill.id)?.id) ?? row.due.bill.id
                     }
+                    missed={missed.find(({ bill }) => bill.id === row.due.bill.id)?.dues ?? []}
                     today={today}
                     onEdit={() => edit(row.due.bill)}
                     onPay={() => pay(row.due.bill)}
@@ -180,8 +186,7 @@ export function BillsView(props: {
           <h2 id="add-title">Add a bill</h2>
           <RecurringForm
             titleId="add-title"
-            bill={null}
-            payments={records.payments}
+            books={null}
             dues={[]}
             defaultBuffer={defaultBuffer(records.settings)}
             today={today}
@@ -193,44 +198,61 @@ export function BillsView(props: {
       {open?.kind === 'bill' && (
         <BillSheet
           {...open}
-          records={records}
-          dues={duesOf(open.bill)}
+          settings={records.settings}
           today={today}
           onPaid={onPaid}
-          onPayment={correct}
+          onPayment={(payment) => correct({ kind: 'payment', payment })}
+          onLeft={() => correct({ kind: 'left' })}
           onSaved={(id) => onBillSaved(id, 'saved')}
-          onDeleted={() => notify(`${open.bill.name} deleted`)}
+          onDeleted={() => notify(`${open.books.bill.name} deleted`)}
           onClose={close}
         />
       )}
-      {correcting && (
-        <Modal labelledBy="payment-title" onClose={() => void corrected(correcting)}>
-          <h2 id="payment-title">Payment of {nameOf(correcting)}</h2>
-          {isTopUp(correcting) ? (
-            <TopUpForm
-              titleId="payment-title"
-              missed={without?.missed ?? null}
-              clearable={without?.itsOwn}
-              saved={correcting}
-              today={today}
-              onSaved={() => onCorrected('Payment saved', correcting)}
-              onDeleted={() => onCorrected('Payment deleted', correcting)}
-              onClose={() => void corrected(correcting)}
-            />
-          ) : (
-            <PayForm
-              titleId="payment-title"
-              paying={correcting}
-              records={records}
-              today={today}
-              onSaved={() => onCorrected('Payment saved', correcting)}
-              onDeleted={() => onCorrected('Payment deleted', correcting)}
-              onClose={() => void corrected(correcting)}
-            />
-          )}
-        </Modal>
+      {open?.kind === 'bill' && onTop && (
+        <CorrectSheet
+          onTop={onTop}
+          books={open.books}
+          buffer={bufferOf(open.books.bill, records.settings)}
+          today={today}
+          onDone={(title) => onCorrected(title, open.books.bill.id)}
+          onClose={() => void corrected(open.books.bill.id)}
+        />
       )}
     </>
+  )
+}
+
+/** A payment, or what is left to pay, to correct. Closing it goes back to its bill. */
+function CorrectSheet(props: {
+  onTop: NonNullable<OnTop>
+  books: Books
+  buffer: number
+  today: string
+  /** Called with what was done, just before it closes. */
+  onDone: (title: string) => void
+  onClose: () => void
+}) {
+  const { onTop, books, buffer, today, onDone, onClose } = props
+  const shared = { titleId: 'correct-title', books, today, onClose }
+  if (onTop.kind === 'left') {
+    return (
+      <Modal labelledBy="correct-title" onClose={onClose}>
+        <h2 id="correct-title">What is left of {books.bill.name}</h2>
+        <LeftForm {...shared} onSaved={() => onDone('Left to pay saved')} />
+      </Modal>
+    )
+  }
+  const { payment } = onTop
+  const form = {
+    ...{ ...shared, saved: payment },
+    onSaved: () => onDone('Payment saved'),
+    onDeleted: () => onDone('Payment deleted'),
+  }
+  return (
+    <Modal labelledBy="correct-title" onClose={onClose}>
+      <h2 id="correct-title">Payment of {books.bill.name}</h2>
+      {payment.towardsMissed ? <TopUpForm {...form} /> : <PayForm {...form} buffer={buffer} />}
+    </Modal>
   )
 }
 
@@ -256,6 +278,8 @@ function DueRow(
     buffered: boolean
     widest: string
     entry: string
+    /** What was missed of it, which has a row of its own. */
+    missed: readonly Due[]
     today: string
     onEdit: () => void
     onPay: () => void
@@ -263,7 +287,10 @@ function DueRow(
 ) {
   const { due, payNow, per, buffered, today } = props
   const { bill, buffer, everyMonths } = due
-  const day = unbroken(due.due === today ? 'today' : dueDay(due.due, today))
+  const shown = unbroken(dueDay(due.due, today))
+  // A yearly bill can be missed on the same day of another year.
+  const isTwice = props.missed.some((one) => missedDay(one.due, today) === shown)
+  const day = due.due === today ? 'today' : isTwice ? `${shown} ${due.due.slice(0, 4)}` : shown
   return (
     <BillRow
       entry={props.entry}

@@ -7,14 +7,19 @@ import { dismissNotice } from './notify.ts'
 /** Long enough for the second of two quick taps, and too short to notice. */
 const STRAY_TAP_MS = 350
 
-/** A second tap on Save would otherwise land on what is there by then, such as another bill. */
+/**
+ * The second of two quick taps would otherwise land on what is there by then, such as another bill, or
+ * a field of the sheet that opened. A field takes the cursor, or opens its list, before the click.
+ */
 function ignoreTaps() {
   const stop = (event: Event) => {
     event.preventDefault()
     event.stopPropagation()
   }
-  document.addEventListener('click', stop, { capture: true })
-  setTimeout(() => document.removeEventListener('click', stop, { capture: true }), STRAY_TAP_MS)
+  for (const kind of ['mousedown', 'click']) {
+    document.addEventListener(kind, stop, { capture: true })
+    setTimeout(() => document.removeEventListener(kind, stop, { capture: true }), STRAY_TAP_MS)
+  }
 }
 
 /**
@@ -23,8 +28,6 @@ function ignoreTaps() {
  */
 export function Modal(props: {
   labelledBy: string
-  /** When Save opens it, where the second of two quick taps would choose something unread. */
-  opensOnSave?: boolean
   /** What to ask before closing, also when nothing was typed, when that would lose something. */
   unsaved?: string | undefined
   /** Takes all of the height, so that it holds still while what it shows changes. */
@@ -32,7 +35,6 @@ export function Modal(props: {
   onClose: () => void
   children: ReactNode
 }) {
-  const { opensOnSave } = props
   const dialog = useRef<HTMLDialogElement>(null)
   const typed = useRef(false)
   const pulledDown = useEffectEvent((element: HTMLElement) => askToClose(element, props.onClose))
@@ -41,6 +43,7 @@ export function Modal(props: {
     // It would lie half over what was said before.
     dismissNotice()
     element?.showModal()
+    ignoreTaps()
     // Opening moves the focus to the first button, so it goes to the field to start with after.
     const start = element?.querySelector<HTMLElement>('[data-start]')
     if (start) start.focus()
@@ -56,9 +59,6 @@ export function Modal(props: {
       ignoreTaps()
     }
   }, [])
-  useEffect(() => {
-    if (opensOnSave) ignoreTaps()
-  }, [opensOnSave])
   const mayClose = () => {
     const question = props.unsaved ?? (typed.current ? 'Discard what you entered?' : null)
     return question === null || window.confirm(question)

@@ -174,6 +174,7 @@ fieldset {
 
 .day-field {
   display: flex;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
@@ -231,11 +232,17 @@ fieldset {
 
 .actions {
   display: flex;
+  /* With the largest text of the phone, Delete goes above the others. */
+  flex-wrap: wrap;
   justify-content: flex-end;
   gap: 0.5rem;
   border-top: 1px solid var(--line);
   margin-inline: -1rem;
   padding: 0.75rem 1rem max(0.75rem, env(safe-area-inset-bottom));
+}
+
+.actions > :not(.danger) {
+  padding-inline: min(1.1rem, 5vw);
 }
 
 .actions.wide > :not(.danger) {

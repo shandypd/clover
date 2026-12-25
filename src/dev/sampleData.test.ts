@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { TABLE_NAMES, recordSetFields } from '../domain/records.ts'
-import { lastPayment, setAside } from '../domain/recurring.ts'
+import { setAside } from '../domain/dues.ts'
 import { ruleProblems } from '../domain/rules.ts'
 import { sampleData, type SampleSize } from './sampleData.ts'
 
@@ -14,10 +14,7 @@ describe.each(SIZES)('%s sample data', (size) => {
       for (const name of TABLE_NAMES)
         expect(() => recordSetFields[name].parse(records[name])).not.toThrow()
       expect(ruleProblems(records, today)).toEqual([])
-      const days = [
-        ...records.payments.map(({ date }) => date),
-        ...records.recurring.map(({ startDate }) => startDate),
-      ]
+      const days = [...records.payments.map(({ date }) => date)]
       expect(days.filter((day) => day > today)).toEqual([])
       const midnight = Date.parse(`${today}T00:00:00Z`) - 14 * 3_600_000
       const added = TABLE_NAMES.flatMap((name) => records[name].map(({ createdAt }) => createdAt))
@@ -25,8 +22,11 @@ describe.each(SIZES)('%s sample data', (size) => {
     })
 
     it('has bills paid before, something due within a week, and nothing overdue', () => {
-      for (const bill of records.recurring) {
-        expect(lastPayment(bill, records.payments), bill.name).toBeDefined()
+      for (const { id, name } of records.bills) {
+        expect(
+          records.payments.some(({ billId }) => billId === id),
+          name,
+        ).toBe(true)
       }
       const { dues } = setAside(records, today)
       expect(dues.filter(({ overdue }) => overdue)).toEqual([])

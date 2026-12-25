@@ -5,7 +5,7 @@ import { backupDue } from './backupReminder.ts'
 // Noon on the device's own clock, so the day is the same wherever the tests run.
 const exported = new Date(2026, 10, 19, 12).toISOString()
 
-const some = records({ recurring: [bill('r')] })
+const some = records({ bills: [bill('r')] })
 
 describe('the backup reminder', () => {
   it('waits until there is something to lose', () => {
@@ -15,8 +15,8 @@ describe('the backup reminder', () => {
 
   it('counts every kind of entry, but not deleted ones', () => {
     const gone = { ...bill('r'), ...deleted }
-    expect(backupDue(null, records({ recurring: [gone] }), '2026-12-19')).toBeNull()
-    const paid = records({ recurring: [gone], payments: [payment('a')] })
+    expect(backupDue(null, records({ bills: [gone] }), '2026-12-19')).toBeNull()
+    const paid = records({ bills: [gone], payments: [payment('a')] })
     expect(backupDue(null, paid, '2026-12-19')).toBe('never')
   })
 

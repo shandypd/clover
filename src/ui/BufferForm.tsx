@@ -15,7 +15,7 @@ export function BufferForm(props: {
   onClose: () => void
 }) {
   const { settings, onClose } = props
-  const { errors, busy, attempt } = useSaving(onClose)
+  const { errors, busy, attempt, forget } = useSaving(onClose)
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -28,7 +28,7 @@ export function BufferForm(props: {
   return (
     <Modal labelledBy="buffer-title" onClose={onClose}>
       <h2 id="buffer-title">Default buffer</h2>
-      <form onSubmit={submit} autoComplete="off" aria-labelledby="buffer-title">
+      <form onSubmit={submit} onChange={forget} autoComplete="off" aria-labelledby="buffer-title">
         <p>Set aside a bit more than each bill costs, in case it goes up.</p>
         <PercentField
           label="Percent on top of each price"

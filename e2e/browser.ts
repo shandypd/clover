@@ -157,10 +157,10 @@ export class Phone {
     })
   }
 
-  /** Waits as long as a person would after a sheet closed. */
+  /** Waits as long as a person would after a sheet opened or closed. */
   async #afterSheet(): Promise<void> {
     const open = await this.#page.locator('dialog[open]').count()
-    if (open < this.#sheets) await pause(STRAY_TAP_MS)
+    if (open !== this.#sheets) await pause(STRAY_TAP_MS)
     this.#sheets = open
   }
 

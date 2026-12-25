@@ -1,56 +1,59 @@
 import type { Table } from 'dexie'
 import type { z } from 'zod'
+import {
+  corrected,
+  editBill,
+  newBill,
+  paid,
+  unpaid,
+  withMissedLeft,
+  type BillDraft,
+  type Correction,
+  type NewPayment,
+  type Stored,
+} from '../domain/changes.ts'
+import {
+  booksOf,
+  comingAt,
+  comingOf,
+  filled,
+  leftOf,
+  missedDues,
+  paidOf,
+  sumOf,
+} from '../domain/dues.ts'
+import type { Books } from '../domain/dues.ts'
 import { sameContent } from '../domain/merge.ts'
+import type { Money } from '../domain/money.ts'
 import { isoDay } from '../domain/period.ts'
 import {
   SELF,
   SETTINGS_ID,
+  billDraftSchema,
+  billSchema,
+  dueDateSchema,
   paymentSchema,
-  recurringSchema,
   settingsSchema,
-  type Payment,
-  type RecordSet,
-  type Recurring,
   type Settings,
-  type TableName,
 } from '../domain/records.ts'
-import { monthOf } from '../domain/period.ts'
-import { dueBefore, lastPayment, nextDue, setAside, settledOf } from '../domain/recurring.ts'
-import { missedOf, missedWithout } from '../domain/missed.ts'
-import { covers, isFuture, paidUntilText, showDate } from '../domain/rules.ts'
+import { isFuture } from '../domain/rules.ts'
 import type { CloverDatabase } from './db.ts'
 
-interface Stored {
-  id: string
-  ownerId: string
-  createdAt: number
-  updatedAt: number
-  deletedAt: number | null
-}
-
-type Draft<T> = Omit<T, keyof Stored>
-export type PaymentDraft = Draft<Payment>
-export type RecurringDraft = Draft<Recurring>
+const today = () => isoDay(new Date())
 
 /** Always later than the previous edit, even if the device clock was moved back. */
 const nextEditTime = (previous?: { updatedAt: number }) =>
   Math.max(Date.now(), (previous?.updatedAt ?? -1) + 1)
 
-/** The fields every record has, for saving it. When it was added and whose it is never change. */
-function storedFields(id: string, existing: Stored | undefined): Stored {
-  const now = nextEditTime(existing)
-  return {
-    id,
-    ownerId: existing?.ownerId ?? SELF,
-    createdAt: existing?.createdAt ?? now,
-    updatedAt: now,
-    deletedAt: null,
-  }
+/** The fields of a new record. */
+function newRecord(id: string = crypto.randomUUID()): Stored {
+  const now = nextEditTime()
+  return { id, ownerId: SELF, createdAt: now, updatedAt: now, deletedAt: null }
 }
 
 /** Throws for a day after today, unless the record already had it, so it can still be corrected. */
-function refuseFuture(day: string, before: string | null | undefined, label: string) {
-  if (day !== before && isFuture(day, isoDay(new Date()))) {
+function refuseFuture(day: string, before: string | null, label: string) {
+  if (day !== before && isFuture(day, today())) {
     throw new Error(`${label} cannot be in the future`)
   }
 }
@@ -58,219 +61,194 @@ function refuseFuture(day: string, before: string | null | undefined, label: str
 const changedError = () =>
   new Error('This was changed elsewhere, so not saved. Close and open it again.')
 
-/**
- * Saves a record. Pass the edit time the form was filled from, so that it cannot overwrite a
- * change made since then. `check` runs first, in the same transaction, and throws to refuse.
- */
-async function save<K extends TableName>(
-  db: CloverDatabase,
-  name: K,
-  schema: z.ZodType<RecordSet[K][number]>,
-  id: string | null,
-  draft: Draft<RecordSet[K][number]>,
-  seen: number | undefined,
-  check: (existing: RecordSet[K][number] | undefined) => Promise<unknown> = () => Promise.resolve(),
-): Promise<string> {
-  const table = db.table<RecordSet[K][number], string>(name)
-  return db.transaction('rw', db.recordTables, async () => {
-    const existing = id === null ? undefined : await table.get(id)
-    if (id !== null && (!existing || existing.deletedAt !== null)) {
-      throw new Error('This entry was deleted')
-    }
-    if (seen !== undefined && seen !== existing?.updatedAt) throw changedError()
-    await check(existing)
-    return put(table, schema, existing?.id ?? crypto.randomUUID(), draft, existing)
-  })
+/** Throws unless a record is still there, and as it was when the form was filled from it. */
+function refuseStale(existing: Stored | undefined, seen: number | undefined) {
+  if (!existing || existing.deletedAt !== null) throw new Error('This entry was deleted')
+  if (seen !== undefined && seen !== existing.updatedAt) throw changedError()
 }
 
-/** Checks and stores a record, in the transaction it was read in. */
+/**
+ * Stores a record that differs from the one stored. An untouched one keeps its edit time. Otherwise it
+ * would beat a real edit in a backup from another device.
+ */
 async function put<T extends Stored>(
   table: Table<T, string>,
   schema: z.ZodType<T>,
-  id: string,
-  draft: Draft<T>,
+  record: T,
   existing: T | undefined,
-): Promise<string> {
-  const edited = schema.parse({ ...draft, ...storedFields(id, existing) })
-  // An untouched record keeps its edit time. Otherwise it would beat a real edit in a backup from another device.
-  if (existing && sameContent({ ...edited, updatedAt: existing.updatedAt }, existing)) {
-    return existing.id
-  }
-  await table.put(edited)
-  return edited.id
-}
-
-/** Marks the record as deleted, so that importing a backup carries the deletion to other devices. */
-async function remove(db: CloverDatabase, name: TableName, id: string): Promise<void> {
-  const table = db.table<Stored, string>(name)
-  await db.transaction('rw', table, async () => {
-    const record = await table.get(id)
-    if (!record || record.deletedAt !== null) return
-    const time = nextEditTime(record)
-    const deleted = { ...record, updatedAt: time, deletedAt: time }
-    await table.put(deleted)
-  })
-}
-
-/** A payment of a bill. Only the next one due can be paid, so that none is paid twice or skipped. */
-export const savePayment = (
-  db: CloverDatabase,
-  id: string | null,
-  draft: PaymentDraft,
-  seen?: number,
-) =>
-  save(db, 'payments', paymentSchema, id, draft, seen, async (existing) => {
-    refuseFuture(draft.date, existing?.date, 'The date')
-    const payments = await db.payments.toArray()
-    const bill = await db.recurring.get(draft.billId)
-    if (draft.missed) {
-      const paysTheSame = existing && sameContent(whatItPays(draft), whatItPays(existing))
-      if (!paysTheSame) refuseOldMissed(draft, existing, bill, payments)
-      return
-    }
-    // One that already overlaps, as after an import, can still be corrected within what it covered.
-    if (!existing || !coversNoMore(draft, existing))
-      refuseOverlap(draft, existing?.id, bill, payments)
-    if (draft.billId === existing?.billId && draft.due === existing.due) return
-    if (!bill || bill.deletedAt !== null) throw new Error('This bill was deleted')
-    if (nextDue(bill, payments) !== draft.due) throw changedError()
-  })
-
-const whatItPays = ({ amount, missed, left, waived }: PaymentDraft) => ({
-  amount,
-  missed,
-  left,
-  waived,
-})
-
-/** Throws when a top-up is not for exactly what is left now, as when some was paid in another tab. */
-function refuseOldMissed(
-  draft: PaymentDraft,
-  existing: Payment | undefined,
-  bill: Recurring | undefined,
-  payments: readonly Payment[],
 ) {
-  if (!bill || bill.deletedAt !== null) throw new Error('This bill was deleted')
-  const records = { recurring: [bill], payments: [...payments], settings: [] }
-  const today = isoDay(new Date())
-  const missed = existing
-    ? missedWithout(records, existing, today)?.missed
-    : missedOf(setAside(records, today).dues)[0]
-  // Others may pay all that is missed, which leaves nothing to compare a correction with.
-  if (existing && !missed && draft.left?.amount === existing.left?.amount) return
-  const now = missed && { missed: missed.dues.map(({ due }) => due), left: missed.owed }
-  if (!sameContent(now, { missed: draft.missed, left: draft.left })) throw changedError()
+  const checked = schema.parse(record)
+  if (existing && sameContent(checked, existing)) return
+  await table.put(existing ? { ...checked, updatedAt: nextEditTime(existing) } : checked)
 }
 
-/** Whether a payment covers only months of the same bill that it covered already. */
-const coversNoMore = (draft: PaymentDraft, existing: Payment) =>
-  draft.billId === existing.billId &&
-  draft.due >= existing.due &&
-  monthOf(draft.due) + draft.months <= monthOf(existing.due) + existing.months
-
-/** Throws when a payment would cover the due date of a later one of the same bill. */
-function refuseOverlap(
-  draft: PaymentDraft,
-  id: string | undefined,
-  bill: Recurring | undefined,
-  payments: readonly Payment[],
-) {
-  /** The first due date that counted for one, or null when it counts no more since that moved. */
-  const countedFrom = (due: string) => {
-    if (!bill || due >= bill.firstDue) return bill?.firstDue ?? ''
-    return bill.missed?.find((kept) => kept.due === due)?.firstDue ?? null
-  }
-  const from = countedFrom(draft.due)
-  if (from === null) return
-  // With the saved one too, or what top-ups paid would count for its own months instead.
-  const { covering, partly } = bill ? settledOf(bill, payments) : { covering: [], partly: null }
-  const later = [...covering.filter((other) => other.id !== id), ...(partly ? [partly] : [])]
-    .filter((other) => other.due > draft.due && covers(draft, monthOf(other.due)))
-    .filter((other) => countedFrom(other.due) === from)
-    .sort((a, b) => a.due.localeCompare(b.due))[0]
-  if (!later && bill && draft.due < bill.firstDue) {
-    // Its own period may reach past the first due date, once that was moved to be sooner.
-    const own = bill.missed?.find((kept) => kept.due === draft.due)?.everyMonths ?? 0
-    const most = Math.max(own, monthOf(bill.firstDue) - monthOf(draft.due))
-    if (draft.months > most) {
-      throw new Error(
-        `This was before ${showDate(bill.firstDue)}, which is paid apart. Choose ${monthsOrFewer(most)}.`,
-      )
-    }
-  }
-  if (!later) return
-  const most = monthOf(later.due) - monthOf(draft.due)
-  const paid = later === partly ? 'paid in part' : 'paid'
-  throw new Error(`${showDate(later.due)} is ${paid} already. Choose ${monthsOrFewer(most)}.`)
+/** Everything of one bill, also when that is deleted, since its payments can still be corrected. */
+async function readBooks(db: CloverDatabase, billId: string): Promise<Books> {
+  const bill = await db.bills.get(billId)
+  if (!bill) throw new Error('This bill is not on this device')
+  const dues = await db.dues.where({ billId }).toArray()
+  const payments = await db.payments.where({ billId }).toArray()
+  return booksOf({ bills: [bill], dues, payments, settings: [] }, bill, today())
 }
-
-const monthsOrFewer = (most: number) => `${most} month${most === 1 ? '' : 's'} or fewer`
-
-/** The bill is due again for what the payment covered. */
-export const deletePayment = (db: CloverDatabase, id: string) => remove(db, 'payments', id)
-
-/** A recurring payment. Nothing moves until one is paid. */
-export const saveRecurring = (
-  db: CloverDatabase,
-  id: string | null,
-  draft: RecurringDraft,
-  seen?: number,
-) =>
-  save(db, 'recurring', recurringSchema, id, draft, seen, async (existing) => {
-    if (!existing || draft.firstDue === existing.firstDue) return
-    const last = lastPayment(existing, await db.payments.toArray())
-    // A due date that the user never typed follows, unless one was missed since.
-    if (last?.dueFilledIn && !draft.missed) {
-      await save(
-        db,
-        'payments',
-        paymentSchema,
-        last.id,
-        { ...last, due: dueBefore(draft) },
-        undefined,
-      )
-      return
-    }
-    if (last && draft.firstDue <= last.due) throw new Error(paidUntilText(last.due))
-  })
 
 /**
- * A new bill that was already paid before: its last payment is saved with it, at its price and for
- * one period, for the due date one period before the next. Saving then counts from that payment.
+ * Stores what a change made different, all or nothing. The due dates worked out up to the one that is
+ * coming are stored with it, as the bill may be another one the next time.
  */
-export const addPaidBill = (db: CloverDatabase, draft: RecurringDraft, lastPaid: string) =>
+async function store(db: CloverDatabase, before: Books | null, changed: Books) {
+  if (before && sameContent(before, changed)) return
+  const after = filled(changed, today())
+  const { bill, dues, payments } = after
+  await put(db.bills, billSchema, bill, before?.bill)
+  for (const payment of payments) {
+    const existing = before?.payments.find(({ id }) => id === payment.id)
+    await put(db.payments, paymentSchema, payment, existing)
+  }
+  const now = nextEditTime()
+  // Those of a new price must win over the same ones that another device worked out before it.
+  const isNewPrice = !!before && !sameContent({ ...before.bill, name: '' }, { ...bill, name: '' })
+  const coming = comingAt(after, today())
+  for (const [index, one] of dues.entries()) {
+    const wasThere = before?.dues.find(({ id }) => id === one.id)
+    const isNeeded = index <= coming || paidOf(payments, one.id) > 0
+    const existing = await db.dues.get(one.id)
+    if (!existing && !isNeeded) continue
+    const isEdited = wasThere ? !sameContent(one, wasThere) : isNewPrice
+    const record = !existing && isEdited ? { ...one, updatedAt: now } : one
+    await put(db.dues, dueDateSchema, record, existing)
+  }
+}
+
+/** Changes one bill, with its due dates and payments. `check` throws to refuse. */
+const change = (
+  db: CloverDatabase,
+  billId: string,
+  make: (books: Books) => Books | Promise<Books>,
+) =>
   db.transaction('rw', db.recordTables, async () => {
-    refuseFuture(lastPaid, null, 'Last paid')
-    if (lastPaid >= draft.firstDue) {
-      throw new Error(`Last paid must be before ${showDate(draft.firstDue)}, when it is due next`)
-    }
-    const billId = await saveRecurring(db, null, draft)
-    const payment: PaymentDraft = {
-      date: lastPaid,
-      amount: draft.amount,
-      billId,
-      due: dueBefore(draft),
-      dueFilledIn: true,
-      months: draft.everyMonths,
-      setsPrice: false,
-      note: draft.name,
-    }
-    await save(db, 'payments', paymentSchema, null, payment, undefined)
-    return billId
+    const before = await readBooks(db, billId)
+    await store(db, before, await make(before))
+  })
+
+/** Marks the record as deleted, so that importing a backup carries the deletion to other devices. */
+async function markDeleted<T extends Stored>(table: Table<T, string>, id: string) {
+  const record = await table.get(id)
+  if (!record || record.deletedAt !== null) return
+  const time = nextEditTime(record)
+  await table.put({ ...record, updatedAt: time, deletedAt: time })
+}
+
+/** A new bill, with its last payment when it was paid before. Gives its id. */
+export async function addBill(
+  db: CloverDatabase,
+  draft: BillDraft,
+  lastPaid: string | null = null,
+): Promise<string> {
+  if (lastPaid) refuseFuture(lastPaid, null, 'Last paid')
+  const stored = newRecord()
+  const before = lastPaid ? { stored: newRecord(), date: lastPaid } : null
+  const books = newBill(stored, billDraftSchema.parse(draft), before, today())
+  await db.transaction('rw', db.recordTables, () => store(db, null, books))
+  return stored.id
+}
+
+/** What a form for a bill was filled from: its edit time, and the next due date. */
+export interface SeenBill {
+  readonly updatedAt: number
+  readonly due: string | undefined
+}
+
+/** Pass what the form was filled from, so that it cannot overwrite a change made since. */
+export const saveBill = (db: CloverDatabase, id: string, draft: BillDraft, seen?: SeenBill) =>
+  change(db, id, (books) => {
+    refuseStale(books.bill, seen?.updatedAt)
+    if (seen && seen.due !== comingOf(books, today())?.due) throw changedError()
+    return editBill(books, billDraftSchema.parse(draft), today())
   })
 
 /** Payments already made stay, so that a backup still has them. */
-export const deleteRecurring = (db: CloverDatabase, id: string) => remove(db, 'recurring', id)
+export const deleteBill = (db: CloverDatabase, id: string) =>
+  db.transaction('rw', db.bills, () => markDeleted(db.bills, id))
+
+/** What a form to pay showed: the first due date to pay, and what was left. */
+export interface SeenToPay {
+  readonly dueId: string
+  readonly left: Money
+}
+
+function refuseOldLeft(books: Books, ofMissed: boolean, seen: SeenToPay) {
+  if (books.bill.deletedAt !== null) throw new Error('This bill was deleted')
+  const missed = missedDues(books, today())
+  const coming = comingOf(books, today())
+  const open = ofMissed ? missed : coming ? [coming] : []
+  const left = sumOf(open, (one) => leftOf(one, books.payments))
+  // What was missed is paid first.
+  const isOther = ofMissed !== missed.length > 0
+  if (isOther || open[0]?.id !== seen.dueId || left !== seen.left.amount) throw changedError()
+}
+
+/** Pays what was missed, or else what is due next. Gives the id of the payment. */
+export async function pay(
+  db: CloverDatabase,
+  billId: string,
+  draft: NewPayment,
+  seen: SeenToPay,
+): Promise<string> {
+  refuseFuture(draft.date, null, 'The date')
+  const stored = newRecord()
+  await change(db, billId, (books) => {
+    refuseOldLeft(books, draft.months === null, seen)
+    return paid(books, stored, draft, today())
+  })
+  return stored.id
+}
+
+/** Runs with the bill of a payment, which may be deleted. */
+async function billOf(db: CloverDatabase, id: string): Promise<string> {
+  const payment = await db.payments.get(id)
+  if (!payment || payment.deletedAt !== null) throw new Error('This entry was deleted')
+  return payment.billId
+}
+
+export const correctPayment = (db: CloverDatabase, id: string, draft: Correction, seen?: number) =>
+  db.transaction('rw', db.recordTables, async () =>
+    change(db, await billOf(db, id), (books) => {
+      const payment = books.payments.find((one) => one.id === id)
+      refuseStale(payment, seen)
+      refuseFuture(draft.date, payment?.date ?? null, 'The date')
+      return corrected(books, id, draft, today())
+    }),
+  )
+
+/** What it paid is owed again. */
+export const deletePayment = (db: CloverDatabase, id: string) =>
+  db.transaction('rw', db.recordTables, async () => {
+    await change(db, await billOf(db, id), (books) => unpaid(books, id, today()))
+    await markDeleted(db.payments, id)
+  })
+
+/** Corrects what is left of what was missed, such as for a penalty. */
+export const correctMissedLeft = (
+  db: CloverDatabase,
+  billId: string,
+  left: Money,
+  seen: SeenToPay,
+) =>
+  change(db, billId, (books) => {
+    refuseOldLeft(books, true, seen)
+    return withMissedLeft(books, left, today())
+  })
 
 /** What is set for the whole app. `seen` is its edit time when the form was filled, if it was stored. */
 export const saveSettings = (
   db: CloverDatabase,
-  draft: Draft<Settings>,
+  draft: Pick<Settings, 'buffer'>,
   seen: number | undefined,
 ) =>
   db.transaction('rw', db.settings, async () => {
     const table = db.table<Settings, string>('settings')
     const existing = await table.get(SETTINGS_ID)
     if (seen !== existing?.updatedAt) throw changedError()
-    return put(table, settingsSchema, SETTINGS_ID, draft, existing)
+    const record = { ...(existing ?? newRecord(SETTINGS_ID)), ...draft, id: SETTINGS_ID } as const
+    await put(table, settingsSchema, record, existing)
   })

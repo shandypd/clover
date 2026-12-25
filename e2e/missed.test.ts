@@ -198,6 +198,35 @@ it('a yearly bill missed: it says what is left to pay, and not per year', async 
   await phone.see('Missed\nCar tax\nDue 10 Jun\n2.400.000\nleft to pay\nComing up')
 })
 
+it('a penalty, and a payment typed wrong: what is left can be corrected, and then follows', async () => {
+  const phone = await newPhone('2026-12-25T10:00:00+07:00')
+  await addBill(phone, 'Internet', '300000', '2026-11-20')
+  await openPay(phone, 'Internet')
+  await phone.tap('600.000, correct what is left')
+  await phone.settled()
+  await phone.fill('Left to pay', '0')
+  await phone.tap('Save')
+  await phone.see('tick Nothing left to pay')
+  await phone.fill('Left to pay', '650000')
+  await phone.tap('Save')
+  // Back on the bill, where a tap to be done pays nothing.
+  await phone.see('Left to pay\n650.000')
+  await phone.settled()
+  expect(await phone.value('Amount')).toBe('')
+  await phone.fill('Amount', '40000')
+  await phone.tap('Save')
+  await phone.closed()
+  await phone.see('Missed\nInternet\n2 payments since 20 Nov\n610.000\nleft to pay')
+  await phone.tap('Internet 2 payments')
+  await phone.tap('25 Dec For what was missed 40.000')
+  await phone.settled()
+  await phone.fill('Amount', '400000')
+  await finish(phone, 'Save')
+  await phone.see('Missed\nInternet\nDue 20 Dec\n250.000\nleft to pay')
+  // The next one costs what it did.
+  await phone.see('Internet\nDue 20 Jan\n300.000')
+})
+
 it('a month that was never owed: nothing paid, and nothing left', async () => {
   const phone = await internetMissed()
   await openPay(phone, 'Internet')
@@ -231,7 +260,7 @@ it('what is coming moves and comes less often, and what was missed stays as it w
   await phone.tap('Internet 2 payments')
   await phone.tap('Edit')
   await phone.fill('Amount', '900000')
-  await phone.see('Counts from December on. What was missed keeps its price.')
+  await phone.see('Counts from December on. What was missed stays as it is.')
   await phone.tap('Save')
   await phone.closed()
   await phone.see('Missed\nInternet\n2 payments since 20 Oct\n500.000\nleft to pay')
@@ -240,15 +269,16 @@ it('what is coming moves and comes less often, and what was missed stays as it w
   expect(await phone.text()).not.toContain('Missed')
 })
 
-it('a new price while a bill is missed: it says from when it counts', async () => {
+it('a new price while a bill is missed: it is for the next one, and what was missed stays', async () => {
   const phone = await internetMissed()
   await phone.tap('Internet 3 payments')
   await phone.tap('Edit')
   await phone.fill('Amount', '350000')
-  await phone.see('Counts from September on.')
+  await phone.see('Counts from December on. What was missed stays as it is.')
   await phone.tap('Save')
   await phone.closed()
-  await phone.see('Missed\nInternet\n3 payments since 20 Sept\n1.050.000\nleft to pay')
+  await phone.see('Missed\nInternet\n3 payments since 20 Sept\n900.000\nleft to pay')
+  await phone.see('Internet\nDue 20 Dec\n350.000')
 })
 
 it('five bills missed: three show, all of them when asked, and one paid in part stays in sight', async () => {

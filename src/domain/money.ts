@@ -40,8 +40,15 @@ export const MAX_ENTRY = 10_000_000_000_000
  * anything above MAX_ENTRY, which can only be a typing mistake.
  */
 export function parseRupiah(input: string): Money | null {
+  const amount = wholeRupiah(input)
+  return amount !== null && amount <= MAX_ENTRY ? money(amount) : null
+}
+
+/** Whether it is clearly an amount, but above MAX_ENTRY. */
+export const isTooMuch = (input: string) => (wholeRupiah(input) ?? 0) > MAX_ENTRY
+
+function wholeRupiah(input: string): number | null {
   const text = input.trim().replace(/^rp\.?\s*/i, '')
   if (!/^(\d+|\d{1,3}(\.\d{3})+)$/.test(text)) return null
-  const amount = Number(text.replaceAll('.', ''))
-  return amount <= MAX_ENTRY ? money(amount) : null
+  return Number(text.replaceAll('.', ''))
 }

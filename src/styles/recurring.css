@@ -288,6 +288,20 @@ section > .facts:first-child {
   font-variant-numeric: tabular-nums;
 }
 
+/* A figure that opens to be corrected. The room to tap goes over the padding around it. */
+.facts .correct {
+  min-height: 2.75rem;
+  margin: -0.6rem -0.75rem;
+  padding: 0 0.75rem;
+  border: 0;
+  background: none;
+  font-weight: 600;
+}
+
+.facts .correct svg {
+  color: var(--accent);
+}
+
 form > .facts {
   margin: 0;
   padding: 0.75rem 0.9rem;

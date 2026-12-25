@@ -1,28 +1,13 @@
 import { useState, type FormEvent, type ReactNode } from 'react'
 import { db } from '../data/db.ts'
-import {
-  addPaidBill,
-  deleteRecurring,
-  saveRecurring,
-  type RecurringDraft,
-} from '../data/repository.ts'
+import { addBill, deleteBill, saveBill } from '../data/repository.ts'
+import { comingOf, sumOf, type Books, type Due } from '../domain/dues.ts'
 import { formatDigits, money, parseRupiah } from '../domain/money.ts'
-import { periodOf } from '../domain/period.ts'
-import type { Payment, Recurring } from '../domain/records.ts'
-import {
-  countsFrom,
-  lastPayment,
-  nextComing,
-  termsAt,
-  withComing,
-  withEnd,
-  type Due,
-} from '../domain/recurring.ts'
-import { paidUntilText } from '../domain/rules.ts'
-import { AmountInput, DateField, Errors, Field, Switch } from './fields.tsx'
+import { monthAt, monthOf, periodOf } from '../domain/period.ts'
+import { AmountInput, DateField, Errors, Field } from './fields.tsx'
 import { DialogActions } from './Modal.tsx'
 import { FormError, amountText, readAmount, readBuffer, text } from './formInput.ts'
-import { dueDay, oftenLabel, periodShort, TARGET, THIS_MONTH } from './format.ts'
+import { oftenLabel, periodShort, TARGET, THIS_MONTH } from './format.ts'
 import { BufferField } from './recurringFields.tsx'
 import { useSaving } from './useSaving.ts'
 
@@ -34,8 +19,7 @@ export function RecurringForm(props: {
   /** The id of the title of the sheet. */
   titleId: string
   /** Null adds a new one. */
-  bill: Recurring | null
-  payments: readonly Payment[]
+  books: Books | null
   /** What is unpaid of it, to show what should be saved. */
   dues: readonly Due[]
   /** The buffer it has without its own. */
@@ -48,30 +32,27 @@ export function RecurringForm(props: {
   onDeleted?: () => void
   onClose: () => void
 }) {
-  const { bill, today, onClose } = props
-  const { errors, busy, attempt } = useSaving(onClose)
-  // What was missed was due already, so only what is coming can move.
-  const due = bill && nextComing(bill, props.payments, today)
-  const terms = bill && due ? termsAt(bill, props.payments, due) : null
-  const listed = terms === null || OFTEN.includes(terms.everyMonths)
+  const { books, today, onClose } = props
+  const bill = books?.bill ?? null
+  const { errors, busy, attempt, forget } = useSaving(onClose)
+  // What was missed was due already, so only what is coming can change.
+  const coming = books ? comingOf(books, today) : undefined
+  const listed = !coming || OFTEN.includes(coming.everyMonths)
 
-  const [amount, setAmount] = useState(amountText(terms?.amount))
-  const [often, setOften] = useState(listed ? String(terms?.everyMonths ?? 1) : OTHER)
-  const [otherMonths, setOtherMonths] = useState(listed ? '' : String(terms?.everyMonths))
-  const [day, setDay] = useState(due ?? '')
-  const [how, setHow] = useState<'new' | 'fix'>('new')
+  const [amount, setAmount] = useState(amountText(coming?.amount))
+  const [often, setOften] = useState(listed ? String(coming?.everyMonths ?? 1) : OTHER)
+  const [otherMonths, setOtherMonths] = useState(listed ? '' : String(coming?.everyMonths))
+  const [day, setDay] = useState(coming?.due ?? '')
   const typed = parseRupiah(amount)
   const everyMonths = Number(often === OTHER ? otherMonths : often)
   const changed =
-    terms !== null &&
-    ((typed !== null && typed.amount !== terms.amount.amount) ||
-      (everyMonths > 0 && everyMonths !== terms.everyMonths))
-  // A new price is for what was missed too, unless that came more or less often, so cost another time.
-  const missed = props.dues.filter(({ overdue }) => overdue)
-  const repriced = missed.filter((one) => one.everyMonths === everyMonths)
-  const priced = repriced[0]?.due ?? day
-  const priceFrom =
-    priced && everyMonths > 0 ? countsFrom(priced, Math.floor(everyMonths), today) : null
+    coming !== undefined &&
+    ((typed !== null && typed.amount !== coming.amount.amount) ||
+      (everyMonths > 0 && everyMonths !== coming.everyMonths))
+  const isMissed = props.dues.some(({ overdue }) => overdue)
+  // Months that are over keep what they asked, and one paid ahead is not saved for yet.
+  const from = day && Math.max(monthOf(today), monthOf(day) - Math.floor(everyMonths))
+  const priceFrom = from && everyMonths > 0 ? monthAt(Math.min(monthOf(day), from)) : null
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -80,69 +61,27 @@ export function RecurringForm(props: {
       const price = readAmount(form, 'amount', 'Amount')
       if (!price) throw new FormError('Enter: Amount')
       if (!Number.isInteger(everyMonths)) throw new FormError('Enter whole months')
-      const next = text(form, 'due')
-      const fields = {
+      const draft = {
         name: text(form, 'name'),
+        amount: price,
+        everyMonths,
+        due: text(form, 'due'),
         endDate: text(form, 'endDate') || null,
+        buffer: bill ? readBuffer(form) : null,
       }
-      let draft: RecurringDraft
-      const lastPaid = text(form, 'lastPaid')
-      if (bill && due) {
-        const last = lastPayment(bill, props.payments)
-        // The first due date once it is paid. The bill still has it, so saving would see no change.
-        if (last && next !== due && next === bill.firstDue) {
-          throw new FormError(paidUntilText(last.due))
-        }
-        const missed = props.dues.findLast(({ overdue }) => overdue)
-        if (missed && next !== due && next <= missed.due) {
-          throw new FormError(
-            `Next due must be after ${dueDay(missed.due, today)}, which was missed`,
-          )
-        }
-        const terms = { amount: price, everyMonths }
-        const { endDate } = fields
-        // It had ended, and goes on again from what the form says is next.
-        const restarts =
-          bill.endDate !== null && bill.endDate < due && (endDate === null || endDate >= due)
-        const changed = withComing(bill, props.payments, next, terms, how, today, restarts)
-        const edited = withEnd(changed, props.payments, endDate, today)
-        const { startDate, firstDue, changes, missed: missedBefore, dayOfMonth } = edited
-        const { askedBefore } = edited
-        draft = {
-          ...fields,
-          startDate,
-          firstDue,
-          amount: edited.amount,
-          everyMonths: edited.everyMonths,
-          changes,
-          ...(askedBefore && { askedBefore }),
-          ...(missedBefore && { missed: missedBefore }),
-          ...(dayOfMonth && { dayOfMonth }),
-          buffer: readBuffer(form),
-        }
+      if (bill) {
+        await saveBill(db, bill.id, draft, { updatedAt: bill.updatedAt, due: coming?.due })
+        props.onSaved(bill.id)
       } else {
-        draft = {
-          ...fields,
-          startDate: today,
-          firstDue: next,
-          amount: price,
-          everyMonths,
-          changes: [],
-          buffer: null,
-        }
+        props.onSaved(await addBill(db, draft, text(form, 'lastPaid') || null))
       }
-      const id =
-        !bill && lastPaid
-          ? await addPaidBill(db, draft, lastPaid)
-          : await saveRecurring(db, bill?.id ?? null, draft, bill?.updatedAt)
-      props.onSaved(id)
     })
   }
 
   const remove = (id: string, name: string) => () => {
     if (window.confirm(`Delete ${name}? Its payments stay in your backups.`)) {
       void attempt(async () => {
-        await deleteRecurring(db, id)
+        await deleteBill(db, id)
         props.onDeleted?.()
       })
     }
@@ -150,7 +89,7 @@ export function RecurringForm(props: {
   const facts = savingFacts(props.dues, today)
 
   return (
-    <form onSubmit={submit} autoComplete="off" aria-labelledby={props.titleId}>
+    <form onSubmit={submit} onChange={forget} autoComplete="off" aria-labelledby={props.titleId}>
       {facts.length > 0 && (
         <dl className="facts">
           {facts.map(([label, value]) => (
@@ -205,24 +144,11 @@ export function RecurringForm(props: {
           />
         </Field>
       )}
-      {changed && (
-        <div>
-          <Switch
-            label="Change"
-            options={[
-              { value: 'new', label: 'New price' },
-              { value: 'fix', label: 'Fix a mistake' },
-            ]}
-            value={how}
-            onChange={setHow}
-          />
-          <small>
-            {how === 'fix'
-              ? 'Earlier months change too.'
-              : priceFrom && `Counts from ${periodShort(priceFrom, today)} on.`}
-            {repriced.length < missed.length && ' What was missed keeps its price.'}
-          </small>
-        </div>
+      {changed && priceFrom && (
+        <small>
+          Counts from {periodShort(priceFrom, today)} on.
+          {isMissed && ' What was missed stays as it is.'}
+        </small>
       )}
       {bill && (
         <DateField
@@ -233,8 +159,8 @@ export function RecurringForm(props: {
         />
       )}
       {bill && <BufferField buffer={bill.buffer} byDefault={props.defaultBuffer} price={typed} />}
-      {props.history}
       <Errors errors={errors} />
+      {props.history}
       <DialogActions busy={busy} onDelete={bill && remove(bill.id, bill.name)} onClose={onClose} />
     </form>
   )
@@ -246,8 +172,8 @@ export function RecurringForm(props: {
  */
 function savingFacts(dues: readonly Due[], today: string): (readonly [string, string])[] {
   const facts: (readonly [string, string])[] = []
-  const monthly = dues.reduce((sum, { saving }) => sum + saving.monthly.amount, 0)
-  const shouldHave = dues.reduce((sum, { saving }) => sum + saving.shouldHave.amount, 0)
+  const monthly = sumOf(dues, ({ saving }) => saving.monthly.amount)
+  const shouldHave = sumOf(dues, ({ saving }) => saving.shouldHave.amount)
   // The last one listed is the one saved for ahead.
   const ahead = dues.at(-1)?.saving
   if (monthly > 0) {

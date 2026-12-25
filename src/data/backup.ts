@@ -1,6 +1,5 @@
 import { z } from 'zod'
 import { TABLE_NAMES, recordSetFields, type RecordSet, type TableName } from '../domain/records.ts'
-import { paidTooMuch } from '../domain/missed.ts'
 import { mergeProblems, ruleProblems, showDate } from '../domain/rules.ts'
 import { isoDay } from '../domain/period.ts'
 import { readRecords, type CloverDatabase } from './db.ts'
@@ -126,7 +125,6 @@ export async function importBackup(
     const toCheck = [
       ...mergeProblems([before, parsed.data], readable),
       ...ruleProblems(readable, today, unreadable),
-      ...paidTooMuch(readable),
     ]
     return { ...result, toCheck }
   })

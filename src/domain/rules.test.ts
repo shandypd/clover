@@ -1,5 +1,6 @@
 import { beforeEach, afterEach, describe, expect, it, vi } from 'vitest'
-import { bill, deleted, payment, records } from '../testData.ts'
+import { bill, deleted, dueDate, payment, records } from '../testData.ts'
+import { money } from './money.ts'
 import type { Payment } from './records.ts'
 import { mergeProblems, ruleProblems, showDate } from './rules.ts'
 
@@ -22,54 +23,47 @@ describe('showDate', () => {
 
 describe('ruleProblems', () => {
   const today = '2026-12-18'
-  const pay = (id: string, overrides: Partial<Payment> = {}) =>
-    payment(id, { billId: 'r', note: 'Internet', months: 1, ...overrides })
+  const internet = {
+    bills: [bill('r', { name: 'Internet', everyMonths: 1 })],
+    dues: [dueDate('r', 0, { due: '2026-12-01', amount: money(300), everyMonths: 1 })],
+  }
+  const pay = (id: string, amount: number, overrides: Partial<Payment> = {}) =>
+    payment(id, {
+      ...{ billId: 'r', note: 'Internet', amount: money(amount) },
+      paidTo: [{ dueId: 'r:0', amount: money(amount) }],
+      ...overrides,
+    })
 
   it('finds a payment dated after today', () => {
-    const all = records({
-      recurring: [bill('r', { firstDue: '2026-12-01', everyMonths: 1 })],
-      payments: [pay('next year', { date: '2027-01-01', due: '2026-12-01' })],
-    })
+    const all = records({ ...internet, payments: [pay('next year', 300, { date: '2027-01-01' })] })
     expect(ruleProblems(all, today)).toEqual(['Internet, 1 Jan: in the future'])
   })
 
-  it('finds a due date paid on two devices', () => {
-    const on = (id: string, overrides = {}) => pay(id, { due: '2026-12-01', ...overrides })
-    const all = records({
-      recurring: [bill('r', { firstDue: '2026-12-01' })],
-      payments: [on('phone'), on('laptop'), on('gone', deleted)],
-    })
-    expect(ruleProblems(all, today)).toEqual(['Internet, due 1 Dec: paid twice'])
-  })
-
-  it('finds a month paid on one device inside a year paid on the other', () => {
-    const check = (firstDue: string) =>
-      ruleProblems(
-        records({
-          recurring: [bill('r', { firstDue, everyMonths: 1 })],
-          payments: [
-            pay('month', { due: '2026-02-10' }),
-            pay('year', { due: '2026-01-10', months: 12 }),
-          ],
-        }),
-        today,
-      )
-    expect(check('2026-01-10')).toEqual(['Internet, due 10 Feb 2026: paid twice'])
-    // The next due date was moved after the year was paid, so that year covers nothing any more.
-    expect(check('2026-02-10')).toEqual([])
+  it('finds what two devices paid too much between them, and not what they shared', () => {
+    const paid = (...payments: Payment[]) => ruleProblems(records({ ...internet, payments }), today)
+    expect(paid(pay('phone', 100), pay('laptop', 200))).toEqual([])
+    expect(paid(pay('phone', 300), pay('laptop', 200), pay('gone', 300, deleted))).toEqual([
+      'Internet: 200 more paid than was due',
+    ])
   })
 
   it('finds a payment of a bill that is missing, unless it could not be read', () => {
-    const all = records({ payments: [pay('a', { billId: 'nowhere', due: '2026-02-03' })] })
+    const all = records({ payments: [pay('a', 300, { billId: 'nowhere' })] })
     expect(ruleProblems(all, today)).toEqual(['Internet, 10 Dec: its bill is not on this device'])
     expect(ruleProblems(all, today, new Set(['nowhere']))).toEqual([])
+  })
+
+  it('finds a bill without its due dates, which would show nowhere as due', () => {
+    expect(ruleProblems(records({ bills: internet.bills }), today)).toEqual([
+      'Internet: its due dates are missing. Add it again.',
+    ])
   })
 })
 
 describe('mergeProblems', () => {
   it('finds a payment recorded after the other device deleted the bill', () => {
-    const open = records({ recurring: [bill('r')] })
-    const gone = records({ recurring: [{ ...bill('r'), ...deleted }] })
+    const open = records({ bills: [bill('r')] })
+    const gone = records({ bills: [{ ...bill('r'), ...deleted }] })
     const paid = { payments: [payment('paid', { billId: 'r', updatedAt: 3 })] }
     const merged = { ...gone, ...paid }
     const found = ['Example car tax, 10 Dec: its bill was deleted']

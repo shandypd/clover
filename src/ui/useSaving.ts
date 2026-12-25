@@ -19,5 +19,7 @@ export function useSaving(onClose: () => void) {
       setBusy(false)
     }
   }
-  return { errors, busy, attempt }
+  /** For once something is typed, as what was wrong may be right by then. */
+  const forget = () => setErrors((now) => (now.length > 0 ? [] : now))
+  return { errors, busy, attempt, forget }
 }

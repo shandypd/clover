@@ -191,14 +191,14 @@ it('a dearer bill: the new price counts from the month the form names', async ()
   await phone.tap('Save')
   await phone.closed()
   await phone.see('Set aside this month\nRp 3.600.000')
-  // Missed by February, so a change starts at that payment.
+  // Missed by February. A change is for the next one, and leaves that as it was.
   await phone.sleepUntil('2027-02-05T10:00:00+07:00')
   await phone.reload()
   // Its row, as "Car" alone would find "Pay Car" first.
   await phone.tap('Car Due 20 Jan')
   await phone.tap('Edit')
   await phone.fill('Amount', '4800000')
-  await phone.see('Counts from January on.')
+  await phone.see('Counts from February on. What was missed stays as it is.')
 })
 
 it('a year paid at once, saving for the next: ten months later it still asks the same', async () => {
@@ -395,4 +395,117 @@ it('done after correcting a bill that is not missed: no other month is paid', as
   await phone.tap('Done')
   await phone.closed()
   await phone.see('Internet\nDue 19 Jan\n300.000')
+})
+
+it('a free month: a payment of 0 is refused in words, also when it corrects one', async () => {
+  const phone = await newPhone()
+  await addBill(phone, 'Gym', '200000', '2027-01-10')
+  await openPay(phone, 'Gym')
+  await phone.fill('Amount', '0')
+  await phone.tap('Save')
+  await phone.see('Enter an amount above 0')
+  await phone.fill('Amount', '250000')
+  await phone.tap('Save')
+  await phone.closed()
+  await phone.tap('Gym')
+  await phone.tap('Pay')
+  await phone.tap('19 Dec Due 10 Jan')
+  await phone.settled()
+  await phone.fill('Amount', '0')
+  await phone.tap('Save')
+  await phone.see('Enter an amount above 0')
+})
+
+it('a mistyped year: a payment of more than a year ago is only saved once confirmed', async () => {
+  const phone = await newPhone()
+  await addBill(phone, 'Internet', '300000', '2026-12-28')
+  await openPay(phone, 'Internet')
+  await phone.pick('Date', '2006-12-19')
+  phone.answer = false
+  await phone.tap('Save')
+  expect(phone.asked).toEqual(['Paid on 19 Dec 2006? That is more than a year ago.'])
+  await phone.pick('Date', '2026-12-18')
+  await phone.tap('Save')
+  await phone.closed()
+  expect(phone.asked).toHaveLength(1)
+  await phone.see('Internet\nDue 28 Jan')
+})
+
+it('an amount too large: it says what the most is, right under what was typed, until it is changed', async () => {
+  const phone = await newPhone()
+  await addBill(phone, 'Internet', '300000', '2026-09-20')
+  await payBill(phone, 'Internet', '1000')
+  await openPay(phone, 'Internet')
+  await phone.fill('Amount', '99999999999999999')
+  await phone.tap('Save')
+  await phone.see('Amount: the most is 10.000.000.000.000')
+  const text = await phone.text()
+  expect(text.indexOf('the most is')).toBeLessThan(text.indexOf('Paid'))
+  await phone.fill('Amount', '1000')
+  expect(await phone.text()).not.toContain('the most is')
+})
+
+it('a yearly bill missed: the next one says its year, as it is due on the same day', async () => {
+  const phone = await newPhone()
+  await addBill(phone, 'Car tax', '1200000', '2026-06-10', 'Every year')
+  await phone.see('Missed\nCar tax\nDue 10 Jun\n')
+  await phone.see('Coming up\nAs billed\nCar tax\nDue 10 Jun 2027\n')
+})
+
+it.each([
+  ['system-ui'],
+  // Phones can have a wide font. One of these is on a Mac, the other on GitHub.
+  ['Verdana, "DejaVu Sans"'],
+])('the largest text of the phone, in %s: every button is on the screen', async (font) => {
+  const phone = await newPhone()
+  await addBill(phone, 'Internet', '300000', '2026-12-28')
+  await phone.read(`document.documentElement.style.font = '200% ${font}'`)
+  const outside = () =>
+    phone.read<
+      string[]
+    >(`[...(document.querySelector('dialog[open]') ?? document).querySelectorAll('button')]
+      .filter((button) => button.checkVisibility())
+      .filter((button) => {
+        const { left, right } = button.getBoundingClientRect()
+        return left < 0 || right > 360
+      }).map((button) => button.innerText || button.ariaLabel)`)
+  await phone.tap('Settings, a backup is due')
+  await phone.settled()
+  expect(await phone.read<number>('document.documentElement.scrollWidth')).toBe(360)
+  expect(await outside()).toEqual([])
+  await phone.tap('Back to Bills')
+  await phone.tap('Internet Due 28 Dec')
+  await phone.settled()
+  expect(await outside()).toEqual([])
+  await phone.tap('Pay')
+  await phone.settled()
+  expect(await outside()).toEqual([])
+})
+
+it('two quick taps on a bill: the second does nothing in the sheet that opens', async () => {
+  const phone = await newPhone()
+  for (const name of ['Gas', 'Internet', 'Water'])
+    await addBill(phone, name, '300000', '2026-12-28')
+  for (const name of ['Gas', 'Internet', 'Water']) {
+    await phone.tapTwice(`${name} Due 28 Dec 300.000 per month`)
+    // No field has the cursor, so no list, picker or keyboard opened.
+    expect(await phone.isOpen()).toBe(true)
+    expect(await phone.read(`document.activeElement.matches('input, select')`), name).toBe(false)
+    await phone.back()
+    await phone.closed()
+  }
+})
+
+it('less than the price: it says that it counts as paid in full, and what the next ones cost', async () => {
+  const phone = await newPhone()
+  await addBill(phone, 'Water', '100000', '2026-12-20')
+  await openPay(phone, 'Water')
+  await phone.fill('Amount', '60000')
+  await phone.see('Counts as paid in full. The next ones cost 60.000 too.')
+  await phone.tapField('Use this amount next time')
+  expect(await phone.text()).not.toContain('The next ones cost')
+  await phone.see('Counts as paid in full.')
+  await phone.tap('Save')
+  await phone.closed()
+  await phone.see('Water\nDue 20 Jan\n100.000')
 })

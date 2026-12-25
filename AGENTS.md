@@ -66,9 +66,18 @@ below. The next feature gets a new chat. Before a chat ends, what is left goes i
 
 - Amounts are whole numbers with a currency code (`src/domain/money.ts`). Never use decimals for
   money, and never add different currencies without an exchange rate. Only IDR is enabled.
+- Bills, due dates and payments are records of their own (`src/domain/records.ts`):
+  1. Store facts and calculate totals. A due date or a payment is stored. "Left to pay" and "Set aside this
+     month" never are.
+  2. An edit of a bill never touches past due dates. What is left of a missed one can be corrected itself.
+  3. Put each fact where it belongs: the bill, the due date or the payment. When a feature needs an
+     exception to an exception, stop and rethink the structure.
+  4. One place saves and one place calculates.
+  5. Do not build ahead. Add a field or a table only when a feature needs it, and for a rare case ask first
+     whether to support it at all.
 - Every stored record has a unique `id`, `ownerId`, `createdAt`, `updatedAt` and `deletedAt`. Deleting
   marks the record, so that merging between devices carries deletions over.
-- Entries are put in order of time only by `src/domain/order.ts`. An edit never changes `createdAt`.
+- Payments are put in order of time only by `src/domain/order.ts`. An edit never changes `createdAt`.
 - Validate everything read from a form or a backup file with Zod before storing it.
 - All data is real, and `main` is what the phone runs. A change to a record, the database or the backup
   needs a new version and an upgrade, with a test that data from every earlier version still opens.
@@ -79,7 +88,8 @@ below. The next feature gets a new chat. Before a chat ends, what is left goes i
 - Every edit goes through `src/data/repository.ts`, which enforces the rules. A form alone is not
   enough. Rules about dates and ended bills are written once, in `src/domain/rules.ts`. An import
   keeps what breaks one and lists it.
-- Every figure about bills comes from `src/domain/recurring.ts`, so that pages agree.
+- Every figure about bills comes from `src/domain/dues.ts`, which only reads, so that pages agree. What each
+  edit changes is in `src/domain/changes.ts`.
 - Colours and motion are in `src/styles/` (`tokens.css`, `motion.css`), imported by `src/styles.css`. Use plain CSS and the browser's own animations, with no
   component or CSS framework, and no motion when the phone asks for less.
 

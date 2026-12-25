@@ -58,8 +58,10 @@ const breakEntries = (phone: Phone) =>
     const open = indexedDB.open('clover')
     open.onerror = fail
     open.onsuccess = () => {
-      const change = open.result.transaction('recurring', 'readwrite')
-      change.objectStore('recurring').put({ id: 'broken', endDate: null, deletedAt: null })
+      const change = open.result.transaction(['bills', 'dues'], 'readwrite')
+      change.objectStore('bills').put({ id: 'broken', endDate: null, deletedAt: null })
+      const due = { id: 'broken:0', billId: 'broken', number: 0, due: '2026-12-20', deletedAt: null }
+      change.objectStore('dues').put(due)
       change.oncomplete = () => { open.result.close(); done(true) }
     }
   })`)
@@ -69,7 +71,7 @@ const breakDatabase = (phone: Phone) =>
   phone.read(`new Promise((done, fail) => {
     indexedDB.deleteDatabase('clover').onsuccess = () => {
       const open = indexedDB.open('clover', 1)
-      open.onupgradeneeded = () => open.result.createObjectStore('recurring', { keyPath: 'other' })
+      open.onupgradeneeded = () => open.result.createObjectStore('bills', { keyPath: 'other' })
       open.onerror = fail
       open.onsuccess = () => { open.result.close(); done(true) }
     }

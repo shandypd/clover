@@ -1,27 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import { bill, payment } from '../testData.ts'
+import { dueDate, payment } from '../testData.ts'
 import { MAX_ENTRY, money } from './money.ts'
 
-describe('a bill', () => {
-  it('refuses prices out of the order they were set in', () => {
-    const change = (setAt: number) => ({
-      from: '2027-01-01',
-      amount: money(1),
-      everyMonths: 1,
-      setAt,
-    })
-    // Two for the same due dates are fine: the earlier one is what the months before asked for.
-    expect(bill('b', { changes: [change(1), change(2)] }).changes).toHaveLength(2)
-    expect(() => bill('b', { changes: [change(2), change(1)] })).toThrow(
-      'Prices must be in the order they were set',
-    )
+describe('a due date', () => {
+  it('refuses another id, or merging would not find it', () => {
+    expect(dueDate('car', 2).id).toBe('car:2')
+    expect(() => dueDate('car', 2, { id: 'car:3' })).toThrow('has another id')
   })
 })
 
 describe('a payment', () => {
-  it('refuses a zero amount, and no months', () => {
-    expect(() => payment('p', { amount: money(0) })).toThrow('Enter an amount above 0')
-    expect(() => payment('p', { months: 0 })).toThrow('Enter 1 month or more')
+  it('refuses a zero amount, unless it cleared something', () => {
+    const paidTo = (amount: number) => [{ dueId: 'car:0', amount: money(amount) }]
+    const none = { amount: money(0) }
+    expect(() => payment('p', { ...none, paidTo: paidTo(0) })).toThrow('Enter an amount above 0')
+    const cleared = { ...none, paidTo: paidTo(5) }
+    expect(payment('p', { ...cleared, towardsMissed: true }).amount).toEqual(money(0))
+    expect(() => payment('p', cleared)).toThrow('Enter an amount above 0')
   })
 })
 

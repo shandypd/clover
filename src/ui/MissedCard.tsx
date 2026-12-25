@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { owedInAll, type Missed } from '../domain/missed.ts'
 import { formatDigits } from '../domain/money.ts'
-import type { Payment, Recurring } from '../domain/records.ts'
+import type { Bill, Payment } from '../domain/records.ts'
 import { BillRow } from './BillRow.tsx'
 import { missedDay } from './format.ts'
 
@@ -14,7 +14,7 @@ export function MissedCard(props: {
   /** The payment just made, whose bill stays in sight while more of it is missed. */
   paid: Payment | null
   today: string
-  onPay: (bill: Recurring) => void
+  onPay: (bill: Bill) => void
 }) {
   const { missed, paid, today } = props
   const [all, setAll] = useState(false)

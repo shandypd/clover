@@ -1,4 +1,5 @@
 import type { CSSProperties } from 'react'
+import { clearedBy } from '../domain/changes.ts'
 import { monthName, type MonthPeriod } from '../domain/period.ts'
 import type { Payment } from '../domain/records.ts'
 import { showDate } from '../domain/rules.ts'
@@ -32,8 +33,8 @@ export const missedText = (count: number, oldest: string, today: string) =>
     : `Due ${missedDay(oldest, today)}`
 
 /** What a payment towards what was missed was for. It has no month, as such payments count together. */
-export const topUpText = ({ waived }: Payment) =>
-  waived ? 'Cleared what was missed' : 'For what was missed'
+export const topUpText = (payment: Payment) =>
+  clearedBy(payment) > 0 ? 'Cleared what was missed' : 'For what was missed'
 
 /** The two figures of a month, in the same words wherever they show. */
 export const THIS_MONTH = 'Set aside this month'

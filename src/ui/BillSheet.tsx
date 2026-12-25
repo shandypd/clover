@@ -1,8 +1,7 @@
 import { useState } from 'react'
-import { defaultBuffer } from '../domain/buffer.ts'
-import type { ToPay } from '../domain/missed.ts'
-import type { Payment, RecordSet, Recurring } from '../domain/records.ts'
-import type { Due } from '../domain/recurring.ts'
+import { bufferOf, defaultBuffer } from '../domain/buffer.ts'
+import type { Books, Due } from '../domain/dues.ts'
+import type { Payment, Settings } from '../domain/records.ts'
 import { Switch } from './fields.tsx'
 import { useMayLeave } from './leaving.ts'
 import { Modal } from './Modal.tsx'
@@ -15,34 +14,38 @@ export type BillTab = 'pay' | 'edit'
 
 /** Everything to do with one bill: paying it, and editing it. */
 export function BillSheet(props: {
-  bill: Recurring
-  /** What to pay of it. Null once it has ended, which leaves only editing. */
-  paying: ToPay | null
+  /** It and what is unpaid of it, as they were when the sheet opened. */
+  books: Books
+  /** None once it has ended, which leaves only editing. */
+  dues: readonly Due[]
   /** Another one after each payment opened from here, so that the forms start again from what is left. */
   round: number
   /** The one to start on. */
   tab: BillTab
-  records: RecordSet
-  dues: readonly Due[]
+  settings: readonly Settings[]
   today: string
   /** Called with the id of a new payment. */
   onPaid: (id: string) => void
   /** Opens a payment of it, to correct or delete. */
   onPayment: (payment: Payment) => void
+  /** Opens what is left of what was missed, to correct it. */
+  onLeft: () => void
   /** Called with the id of the bill once an edit is saved. */
   onSaved: (id: string) => void
   /** Called once the bill is deleted. */
   onDeleted: () => void
   onClose: () => void
 }) {
-  const { bill, paying, records, today, onClose } = props
+  const { books, dues, settings, today, onClose } = props
+  const { bill } = books
+  const canPay = dues.length > 0
+  const isMissed = dues.some(({ overdue }) => overdue)
   const [tab, setTab] = useState(props.tab)
   // Kept here, as the forms start again after each payment opened from the list.
   const [allPaid, setAllPaid] = useState(false)
   const history = (
     <PaidList
-      bill={bill}
-      payments={records.payments}
+      books={books}
       today={today}
       all={allPaid}
       onAll={() => setAllPaid(true)}
@@ -56,24 +59,25 @@ export function BillSheet(props: {
   return (
     <Modal labelledBy="bill-title" tall onClose={onClose}>
       <h2 id="bill-title">{bill.name}</h2>
-      {paying && <Tabs tab={tab} onTab={setTab} />}
-      {paying?.missed && tab === 'pay' ? (
+      {canPay && <Tabs tab={tab} onTab={setTab} />}
+      {isMissed && tab === 'pay' ? (
         <TopUpForm
           key={props.round}
           titleId="bill-title"
-          missed={paying.missed}
+          books={books}
           today={today}
           again={props.round > 0}
+          onLeft={props.onLeft}
           history={history}
           onSaved={props.onPaid}
           onClose={onClose}
         />
-      ) : paying && tab === 'pay' ? (
+      ) : canPay && tab === 'pay' ? (
         <PayForm
           key={props.round}
           titleId="bill-title"
-          paying={paying}
-          records={records}
+          books={books}
+          buffer={bufferOf(bill, settings)}
           today={today}
           again={props.round > 0}
           history={history}
@@ -84,12 +88,11 @@ export function BillSheet(props: {
         <RecurringForm
           key={props.round}
           titleId="bill-title"
-          bill={bill}
-          payments={records.payments}
-          dues={props.dues}
-          defaultBuffer={defaultBuffer(records.settings)}
+          books={books}
+          dues={dues}
+          defaultBuffer={defaultBuffer(settings)}
           today={today}
-          history={!paying && history}
+          history={!canPay && history}
           onSaved={props.onSaved}
           onDeleted={props.onDeleted}
           onClose={onClose}

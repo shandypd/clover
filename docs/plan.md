@@ -43,31 +43,31 @@ Nothing is planned.
 
 ### Bills and saving
 
-- A bill is only a plan. The next due date is worked out from its payments, so deleting one makes it due
-  again. Only the next one due can be paid.
+- Each due date is a record with its own price, and a payment says how much it put towards which. So what is
+  left is the price minus what was paid, and deleting a payment makes it due again. It is
+  not worked out from the history of a bill, where each rare case would need a stored exception.
+- Only the next one due can be paid, for one whole period or more.
 - Each bill is saved for by the end of the month before it is due, starting from its last payment, or from
   when it was added. One added late asks more a month, never less than it needs.
 - Paying never changes what this month asks, also when it is late. Paying ahead pauses saving, unless
   the user chooses to save for the next one like it.
-- A new price, another due date or another how often never changes what past months asked. The rest is
-  spread over the months left to save in, which are never more than one period, so that the months add up to
-  the price. Moved into this month, none is left, and it counts only in the target. Fixing a mistake corrects the past months too.
-- What was paid before the next due date moved is due again when that payment is deleted.
-- What past months asked is stored when a due date, how often or an end changes, and never worked out again
-  from the bill as it is after. While a bill is ended, its months ask nothing.
-- Moving only the next due date keeps a price already set for later ones. Moved as late as those, the next
-  one costs that price too.
-- A price set by a payment is read from that payment, so correcting or deleting it corrects the price.
-- Another amount in Pay, higher or lower, becomes the price of the next ones unless unticked. What is paid
-  of a missed bill never changes the price.
+- An edit of a bill is only for what is coming: its price, its due date and how often. It never changes what
+  past months asked, also to fix a mistake. The rest is spread over the months left to save in, so that the
+  months add up to the price. Moved into this month, none is left, and it counts only in the target.
+- What was missed changes only by paying it or by correcting "Left to pay" itself, such as for a penalty. A
+  correction goes to the newest one missed, and down from there. It is never set to nothing, which "Nothing
+  left to pay" does as a payment that can be taken back.
+- The next due date stays after what was missed or paid before it, and before one already paid.
+- While a bill is ended, its months ask nothing. Ending it takes away what is due after, and once it goes on
+  nothing was due in between.
+- Another amount in Pay, higher or lower, becomes the price of the next ones unless unticked. A lower one
+  counts as paid in full, and Pay says so. Correcting or deleting that payment corrects the price too, unless
+  it was changed since. What is paid of a missed bill never changes the price.
 - A missed bill is paid with any amount, at any time. It comes off what was missed, the oldest first, until
   nothing is left. What to pay each time is up to the user. It counts only for what was missed when it was
   paid, so more than what is left pays nothing ahead.
 - The price in Clover is often out of date, so "Nothing left to pay" clears a missed bill for less, or for
   nothing when it was never owed.
-- What was missed was due already. So another next due date, or another how often, is only for what is
-  coming. A new price is for what is still missed too, unless that came more or
-  less often, as the price is then for another time.
 - A buffer is a percentage on top of the price, in case a bill goes up. There is a default one in Settings,
   and a bill can have its own or none. It counts as if it had always been there, so adding one raises the
   target at once, and the months before are not caught up on in "Set aside this month".
@@ -81,6 +81,8 @@ Nothing is planned.
   entries without either being wrong, and refusing the file would stop the merge.
 - A backup counts only once the user confirms seeing the file, since the browser never says whether it
   was saved. Entries that cannot be read are left out and named.
+- A due date has the same id on every device, so that payments from two devices for one add up. One that was
+  only worked out never replaces one that was edited.
 - The database and the backup each have a version, both 1. A backup from a newer version asks for an
   update and changes nothing.
 - The real app refuses a backup from a dev app, since made-up entries cannot be taken out after a merge.
@@ -108,31 +110,12 @@ Nothing is planned.
 ## Known, for real use to judge
 
 - A long list of bills is not folded behind "Show all".
-- An amount too large to store says "enter whole rupiah" when it is whole.
 - In Edit bill, the figures at the top follow a changed buffer only once it is saved.
-- At the largest text size (200%), Settings is a little wider than the screen, because of its heading.
-- At the largest text size (200%), Delete in a bill or a payment is off the screen, left of Cancel.
-- The second of two quick taps on a bill lands in a field of the sheet that opens, and changes nothing.
-- In dark, the chosen half of a switch, such as Pay and Edit, stands out less than in light.
 - Typing something and undoing it still asks before leaving it.
-- A payment date years back is saved without a question, so a mistyped year goes unnoticed.
 - The bills behind "3 others" on the green card cannot be opened from there.
 - Adding a bill that is already there gives no hint.
-- A payment deleted after a new price was set for the next one: moving that due date as late as the next one
-  takes the new price, though the form showed the old one.
-- A payment corrected to cover more months than there are until a due date that moved: the message can name a
-  number of months that "Pays for" does not offer.
-- Correcting or deleting a payment that set the price also changes what months after it cost, so one cleared
-  since can be owed in part again.
-- A yearly bill overdue by months shows "Due 10 Jun" both under Missed and under Coming up, with no year.
-- Why a payment was not saved stands below the payment history, far from the field, and stays until the next Save.
-- Rare edits that leave a wrong or unexplained figure, none of which asks for less than the price:
-  - "Fix a mistake" on how often a bill comes, after its due date was moved in an earlier period, does not
-    correct the past months, so the months left ask more.
-  - A price fixed and a date moved in one save, and then the payment before it deleted: Edit and the Bills
-    page show different prices.
-  - The same kind of save moves the date past the end of the bill, and the end is cleared later: the whole
-    price is asked again.
-  - A bill that ended and goes on after the due date it skipped asks for the whole price again.
-- After the next due date moved and the payment before it was deleted, choosing the moved date again in Edit
-  is refused as already paid.
+- The browser test of "Update now", which only dev apps have, failed once on GitHub and not since.
+- Rare cases that would each need a rule of their own, and that an edit of the bill or its payment puts right:
+  - Two payments that each set the price, both deleted, the older one first: the price of the older one stays.
+  - Two devices, before they merge: one raises the price while the other pays the next due date. The difference
+    shows as left to pay, and the due date after it can keep the old price.

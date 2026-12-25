@@ -7,6 +7,8 @@
   --page: light-dark(oklch(0.975 0.012 160), oklch(0.17 0.012 160));
   --card: light-dark(oklch(1 0 0), oklch(0.22 0.014 160));
   --sunken: light-dark(oklch(0.94 0.02 160), oklch(0.27 0.018 160));
+  /* What is chosen on something sunken. */
+  --raised: light-dark(oklch(1 0 0), oklch(0.42 0.035 160));
   --line: light-dark(oklch(0.9 0.015 160), oklch(0.32 0.016 160));
   --text: light-dark(oklch(0.23 0.02 160), oklch(0.95 0.008 160));
   --muted: light-dark(oklch(0.5 0.02 160), oklch(0.74 0.015 160));

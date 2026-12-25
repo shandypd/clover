@@ -1,6 +1,14 @@
 import { ZodError } from 'zod'
-import { formatDigits, parseRupiah, type Money } from '../domain/money.ts'
+import {
+  formatDigits,
+  isTooMuch,
+  MAX_ENTRY,
+  money,
+  parseRupiah,
+  type Money,
+} from '../domain/money.ts'
 import { MOST_BUFFER } from '../domain/records.ts'
+import { showDate } from '../domain/rules.ts'
 
 /** A mistake in what was typed, explained in the user's words. */
 export class FormError extends Error {}
@@ -30,9 +38,19 @@ const notRupiah = (label: string) => `${label}: enter whole rupiah, like 1.500.0
 export function readAmount(form: FormData, name: string, label: string): Money | null {
   const typed = text(form, name)
   if (!typed) return null
+  if (isTooMuch(typed)) {
+    throw new FormError(`${label}: the most is ${formatDigits(money(MAX_ENTRY))}`)
+  }
   const amount = parseRupiah(typed)
   if (!amount) throw new FormError(notRupiah(label))
   return amount
+}
+
+/** Asks about a payment of more than a year ago, as its year may be mistyped. Not when it was that already. */
+export function isSureOfDay(day: string, before: string | undefined, today: string): boolean {
+  const aYearAgo = `${Number(today.slice(0, 4)) - 1}${today.slice(4)}`
+  if (!day || day === before || day >= aYearAgo) return true
+  return window.confirm(`Paid on ${showDate(day, today)}? That is more than a year ago.`)
 }
 
 /** An amount for filling an input, or nothing. */

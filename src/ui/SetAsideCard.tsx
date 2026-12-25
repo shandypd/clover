@@ -1,5 +1,6 @@
+import { biggestAsks } from '../domain/dueRows.ts'
+import type { SetAside } from '../domain/dues.ts'
 import { formatDigits, formatMoney } from '../domain/money.ts'
-import { biggestAsks, type SetAside } from '../domain/recurring.ts'
 import { partOf, TARGET, THIS_MONTH } from './format.ts'
 import { Hero } from './Hero.tsx'
 import { ListText } from './ListText.tsx'

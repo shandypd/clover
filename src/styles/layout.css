@@ -10,6 +10,8 @@
 
 .page-head h1 {
   flex: 1;
+  /* With the largest text of the phone it still fits between the icons. */
+  font-size: min(var(--text-title), 8.5vw);
 }
 
 /* The outer icons are in line with the edges of the cards below. */
@@ -69,7 +71,7 @@
 }
 
 .switch button[aria-pressed='true'] {
-  background: var(--card);
+  background: var(--raised);
   color: var(--text);
   font-weight: 600;
   /* The track shows around it, while the whole height can be tapped. */

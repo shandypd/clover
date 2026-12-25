@@ -1,6 +1,8 @@
 import { z } from 'zod'
 import { isoDay, monthOf } from './period.ts'
-import type { Payment, RecordSet } from './records.ts'
+import { sumOf } from './dues.ts'
+import { formatDigits, money } from './money.ts'
+import type { RecordSet } from './records.ts'
 
 /**
  * The rules that records share, about days and payments. Saving refuses what breaks them, an import
@@ -31,14 +33,6 @@ export function showDate(iso: string, today = isoDay(new Date()), monthsBack = 1
 /** Only what has happened is recorded. */
 export const isFuture = (day: string, today: string) => day > today
 
-/** Why a next due date is refused, with the last one that is paid. */
-export const paidUntilText = (due: string) =>
-  `Next due must be after ${showDate(due)}, which is already paid`
-
-/** Whether a payment of something recurring covers a month, counted as monthOf does. */
-export const covers = ({ due, months }: { due: string; months: number }, month: number) =>
-  monthOf(due) <= month && month < monthOf(due) + months
-
 const isLive = (record: { deletedAt: number | null }) => record.deletedAt === null
 
 /**
@@ -53,27 +47,24 @@ export function ruleProblems(
   unreadable: ReadonlySet<string> = new Set(),
 ): string[] {
   const problems: string[] = []
-  const bills = new Map(records.recurring.map((bill) => [bill.id, bill]))
-  const earlier = new Map<string, Payment[]>()
-  const payments = records.payments.filter(isLive).sort((a, b) => a.due.localeCompare(b.due))
-  for (const payment of payments) {
-    const about = `${payment.note}, ${showDate(payment.date, today)}`
-    if (isFuture(payment.date, today)) problems.push(`${about}: in the future`)
-    const bill = bills.get(payment.billId)
-    if (!bill && !unreadable.has(payment.billId)) {
+  const bills = new Set(records.bills.map(({ id }) => id))
+  const payments = records.payments.filter(isLive)
+  for (const { note, date, billId } of payments) {
+    const about = `${note}, ${showDate(date, today)}`
+    if (isFuture(date, today)) problems.push(`${about}: in the future`)
+    if (!bills.has(billId) && !unreadable.has(billId)) {
       problems.push(`${about}: its bill is not on this device`)
     }
-    // Several top-ups can be for the same due date. paidTooMuch in missed.ts checks those.
-    if (payment.missed) continue
-    const before = earlier.get(payment.billId) ?? []
-    // One from before the first due date was made before that was moved, and covers no more.
-    const covered = before.some(
-      (other) =>
-        other.due === payment.due ||
-        (bill && other.due >= bill.firstDue && covers(other, monthOf(payment.due))),
-    )
-    if (covered) problems.push(`${payment.note}, due ${showDate(payment.due, today)}: paid twice`)
-    earlier.set(payment.billId, [...before, payment])
+  }
+  const paidTo = new Map<string, number>()
+  for (const { dueId, amount } of payments.flatMap((payment) => payment.paidTo)) {
+    paidTo.set(dueId, (paidTo.get(dueId) ?? 0) + amount.amount)
+  }
+  for (const { id, name } of records.bills.filter(isLive)) {
+    const dues = records.dues.filter(({ billId }) => billId === id)
+    if (dues.length === 0) problems.push(`${name}: its due dates are missing. Add it again.`)
+    const over = sumOf(dues, (one) => Math.max(0, (paidTo.get(one.id) ?? 0) - one.amount.amount))
+    if (over > 0) problems.push(`${name}: ${formatDigits(money(over))} more paid than was due`)
   }
   return problems
 }
@@ -89,9 +80,9 @@ export function mergeProblems(
 ): string[] {
   const indexed = sides.map((side) => ({
     paid: new Set(side.payments.filter(isLive).map(({ id }) => id)),
-    deleted: new Set(side.recurring.filter((bill) => !isLive(bill)).map(({ id }) => id)),
+    deleted: new Set(side.bills.filter((bill) => !isLive(bill)).map(({ id }) => id)),
   }))
-  const bills = new Map(merged.recurring.map((bill) => [bill.id, bill]))
+  const bills = new Map(merged.bills.map((bill) => [bill.id, bill]))
   const problems: string[] = []
   for (const payment of merged.payments.filter(isLive)) {
     const bill = bills.get(payment.billId)
