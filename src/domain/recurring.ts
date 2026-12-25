@@ -10,7 +10,9 @@ import {
   type MonthPeriod,
 } from './period.ts'
 import type { Payment, RecordSet, Recurring } from './records.ts'
+import { newestFirst } from './order.ts'
 import { covers } from './rules.ts'
+import { clearing, countsFor, isTopUp, knownExtra, paysFor } from './topUps.ts'
 
 /**
  * Recurring payments: when each is due, what it costs, and what to set aside for them each month, so
@@ -27,6 +29,10 @@ function addMonths(day: string, months: number, dayOfMonth: number): string {
   const wanted = `${last.slice(0, 8)}${String(dayOfMonth).padStart(2, '0')}`
   return wanted < last ? wanted : last
 }
+
+/** The day of the month a bill is due on. Months that are too short have it on their last day. */
+const dayOf = ({ firstDue, dayOfMonth }: Pick<Recurring, 'firstDue' | 'dayOfMonth'>) =>
+  dayOfMonth ?? Number(firstDue.slice(8))
 
 const termsOf = ({ amount, everyMonths }: Terms): Terms => ({ amount, everyMonths })
 
@@ -61,7 +67,7 @@ function changesOf(
   const paid = payments.flatMap((payment): PriceChange[] => {
     const { amount, billId, date, due, months, setsPrice, createdAt, deletedAt } = payment
     if (deletedAt !== null || billId !== bill.id || !setsPrice) return []
-    const after = addMonths(due, months, Number(bill.firstDue.slice(8)))
+    const after = addMonths(due, months, dayOf(bill))
     // The next due date may have been moved to an earlier day since.
     const from = due < bill.firstDue && bill.firstDue < after ? bill.firstDue : after
     // Recorded later than it was made, the months between still asked for the price before.
@@ -96,10 +102,74 @@ const sumOf = <T>(list: readonly T[], amount: (one: T) => number) =>
 const livePayments = (payments: readonly Payment[]) =>
   payments.filter(({ deletedAt }) => deletedAt === null)
 
+type Kept = NonNullable<Recurring['missed']>[number]
+
+/** What one from before the first due date moved costs. */
+const keptTerms = (bill: Recurring, payments: readonly Payment[], kept: Kept): Terms => ({
+  amount: kept.amount ?? termsAt(bill, payments, kept.due).amount,
+  everyMonths: kept.everyMonths,
+})
+
+export interface Settled {
+  /** The payments that cover whole due dates, by due date, with one for each that top-ups cleared. */
+  readonly covering: readonly Payment[]
+  /** What was paid of the oldest one that is not cleared yet. */
+  readonly partly: { readonly due: string; readonly paid: number } | null
+  /** What two devices together paid too much, as when each paid all that was missed. */
+  readonly over: number
+}
+
+/**
+ * The payments of a bill, with its top-ups taken off what was missed, the oldest first. They count
+ * together, at the prices of now, so it does not matter which came first.
+ */
+export function settledOf(bill: Recurring, payments: readonly Payment[]): Settled {
+  const ofBill = livePayments(payments).filter(({ billId }) => billId === bill.id)
+  let covering = sortedByDue(ofBill.filter((payment) => !isTopUp(payment)))
+  const topUps = ofBill.filter(isTopUp).sort(newestFirst)
+  const [last] = topUps
+  if (!last) return { covering, partly: null, over: 0 }
+  // Those that can only pay the oldest ones go first.
+  const rests = topUps
+    .map((topUp) => ({ until: topUp.missed?.at(-1) ?? topUp.due, rest: countsFor(topUp) }))
+    .sort((a, b) => a.until.localeCompare(b.until))
+  for (;;) {
+    const due = oldestUnpaid(bill, covering)
+    const able = rests.filter(({ until, rest }) => until >= due && rest > 0)
+    const isOver = bill.endDate !== null && due > bill.endDate
+    if (able.length === 0 || isOver) break
+    const kept = bill.missed?.find((one) => one.due === due)
+    const terms = kept ? keptTerms(bill, payments, kept) : termsAt(bill, payments, due)
+    const paid = sumOf(able, ({ rest }) => rest)
+    let asks = terms.amount.amount
+    if (paid < asks) return { covering, partly: { due, paid }, over: 0 }
+    for (const one of able) {
+      const takes = Math.min(one.rest, asks)
+      one.rest -= takes
+      asks -= takes
+    }
+    covering = sortedByDue([...covering, clearing({ due, ...terms }, last)])
+  }
+  const over = sumOf(rests, ({ rest }) => rest) - sumOf(topUps, knownExtra)
+  return { covering, partly: null, over: Math.max(0, over) }
+}
+
+const sortedByDue = (payments: readonly Payment[]) =>
+  [...payments].sort((a, b) => a.due.localeCompare(b.due) || a.months - b.months)
+
 const paymentsOf = (bill: Recurring, payments: readonly Payment[]) =>
-  livePayments(payments)
-    .filter(({ billId }) => billId === bill.id)
-    .sort((a, b) => a.due.localeCompare(b.due) || a.months - b.months)
+  settledOf(bill, payments).covering
+
+/**
+ * The due dates from before the first one moved that are not paid. A payment for one of them that a
+ * top-up cleared is for that one alone, also when the bill came less often then.
+ */
+const missedBefore = ({ missed = [] }: Recurring, covering: readonly Payment[]) =>
+  missed.filter(({ due, firstDue }) => !covering.some((paid) => paysFor(paid, due, firstDue)))
+
+/** The oldest due date that `covering` leaves unpaid. */
+const oldestUnpaid = (bill: Recurring, covering: readonly Payment[]) =>
+  missedBefore(bill, covering)[0]?.due ?? unpaidFrom(bill, covering, bill.firstDue)
 
 /** The newest payment of something, by due date. */
 export const lastPayment = (bill: Recurring, payments: readonly Payment[]) =>
@@ -112,7 +182,7 @@ function unpaidFrom(bill: Recurring, payments: readonly Payment[], from: string)
     // Those before the first due date were made before it was moved, and count no more.
     if (payment.due < bill.firstDue || !covers(payment, monthOf(due))) continue
     const months = monthOf(payment.due) + payment.months - monthOf(due)
-    due = addMonths(due, months, Number(bill.firstDue.slice(8)))
+    due = addMonths(due, months, dayOf(bill))
   }
   return due
 }
@@ -123,15 +193,22 @@ export const dueBefore = ({ firstDue, everyMonths }: Pick<Recurring, 'firstDue' 
 
 /** The oldest due date not paid yet. Worked out, so that deleting a payment makes it due again. */
 export const nextDue = (bill: Recurring, payments: readonly Payment[]): string =>
-  unpaidFrom(bill, paymentsOf(bill, payments), bill.firstDue)
+  oldestUnpaid(bill, paymentsOf(bill, payments))
 
 /** The due date after one that is unpaid, skipping those already paid. */
 const dueAfter = (bill: Recurring, payments: readonly Payment[], due: string): string =>
-  unpaidFrom(
-    bill,
-    payments,
-    addMonths(due, termsAt(bill, payments, due).everyMonths, Number(bill.firstDue.slice(8))),
-  )
+  unpaidFrom(bill, payments, addMonths(due, termsAt(bill, payments, due).everyMonths, dayOf(bill)))
+
+/** The first due date from today on that is unpaid, also when it is after the bill has ended. */
+export function nextComing(bill: Recurring, payments: readonly Payment[], today: string): string {
+  const covering = paymentsOf(bill, payments)
+  // One paid ahead before what is coming moved is due again once that payment goes.
+  const kept = missedBefore(bill, covering).find((one) => one.due >= today)
+  if (kept) return kept.due
+  let due = unpaidFrom(bill, covering, bill.firstDue)
+  while (due < today) due = dueAfter(bill, covering, due)
+  return due
+}
 
 /** The due dates that some months cover from one on, each with its price and how often it comes. */
 export function duesCovered(
@@ -145,7 +222,7 @@ export function duesCovered(
   while (monthOf(due) < end) {
     const terms = termsAt(bill, payments, due)
     covered.push({ due, terms })
-    due = addMonths(due, terms.everyMonths, Number(bill.firstDue.slice(8)))
+    due = addMonths(due, terms.everyMonths, dayOf(bill))
   }
   return covered
 }
@@ -254,6 +331,13 @@ function movedPrices({ changes }: Recurring, due: string, next: string, everyMon
   })
 }
 
+/** A bill whose first due date was chosen, so its day of the month is the one it is due on. */
+function onNewDay(bill: Recurring): Recurring {
+  const moved = { ...bill }
+  delete moved.dayOfMonth
+  return moved
+}
+
 /**
  * An edit of what is due next: its date, which moves from `due` to `next`, and its terms. A fix
  * corrects the price in use first, so that moving the date as well leaves older prices alone. With
@@ -276,8 +360,115 @@ export function withNext(
   const moved =
     next === due
       ? priced
-      : { ...priced, firstDue: next, changes: movedPrices(priced, due, next, everyMonths) }
+      : onNewDay({
+          ...priced,
+          firstDue: next,
+          changes: movedPrices(priced, due, next, everyMonths),
+        })
   return samePrice ? moved : withTerms(moved, payments, next, terms, 'new', today)
+}
+
+/**
+ * The bill with what is coming apart from what was due before, so that editing one leaves the other.
+ * What was paid of that stays too, since deleting the payment makes it due again. Nothing changes when
+ * nothing was missed, unless the bill starts again after it had ended.
+ */
+function withMissedApart(
+  bill: Recurring,
+  payments: readonly Payment[],
+  today: string,
+  restarts: boolean,
+): Recurring {
+  const { firstDue, endDate } = bill
+  const next = nextComing(bill, payments, today)
+  const covering = paymentsOf(bill, payments)
+  // The month it is due next may be too short for its day.
+  const onDay = (day: number) => Number(next.slice(8)) < day && { dayOfMonth: day }
+  const paidAhead = bill.missed?.find((one) => one.due === next)
+  if (paidAhead) {
+    // It is what is coming again, on the day of the month it had then.
+    const days = (bill.missed ?? [])
+      .filter((one) => one.firstDue === paidAhead.firstDue)
+      .map((one) => Number(one.due.slice(8)))
+    const missed = bill.missed?.filter((one) => one.due < next)
+    return { ...onNewDay(bill), firstDue: next, ...onDay(Math.max(...days)), missed }
+  }
+  // After its end nothing was due.
+  const wasDue = (due: string) => endDate === null || due <= endDate
+  const before: Kept[] = []
+  let due = firstDue
+  while (due < next && wasDue(due)) {
+    const { everyMonths } = termsAt(bill, payments, due)
+    before.push({ due, firstDue, everyMonths })
+    // A payment for fewer months than usual makes the next one due sooner.
+    const paidUntil = covering
+      .filter((paid) => paysFor(paid, due, firstDue))
+      .map((paid) => monthOf(paid.due) + paid.months - monthOf(due))
+    due = addMonths(
+      due,
+      paidUntil.length > 0 ? Math.min(everyMonths, Math.max(...paidUntil)) : everyMonths,
+      dayOf(bill),
+    )
+  }
+  const topUps = new Set(payments.filter(isTopUp).map(({ id }) => id))
+  const toppedUp = covering.some((paid) => topUps.has(paid.id) && paid.due >= firstDue)
+  const isUnpaid = (one: Kept) => !covering.some((paid) => paysFor(paid, one.due, firstDue))
+  if (!toppedUp && !before.some(isUnpaid) && !restarts) return bill
+  const missed = [...(bill.missed ?? []).filter((one) => wasDue(one.due)), ...before]
+  return {
+    ...bill,
+    firstDue: next,
+    ...onDay(dayOf(bill)),
+    ...(bill.missed || missed.length > 0 ? { missed } : {}),
+  }
+}
+
+/**
+ * The edited bill, with what was due before at the right price. What is still missed costs a new price
+ * too, unless it came more or less often, as the price is then for another time. The rest keeps the
+ * price it had `before` the edit.
+ */
+function withMissedPrices(
+  edited: Recurring,
+  before: Recurring,
+  payments: readonly Payment[],
+  terms: Terms | null,
+): Recurring {
+  if (!before.missed) return edited
+  const covering = paymentsOf(before, payments)
+  const missed = before.missed.map((kept): Kept => {
+    const { amount } = keptTerms(before, payments, kept)
+    const unpaid = !covering.some((paid) => paysFor(paid, kept.due, kept.firstDue))
+    if (terms) {
+      const repriced = unpaid && kept.everyMonths === terms.everyMonths
+      return { ...kept, amount: repriced ? terms.amount : amount }
+    }
+    const same = keptTerms(edited, payments, kept).amount.amount === amount.amount
+    return same ? kept : { ...kept, amount }
+  })
+  return { ...edited, missed }
+}
+
+/**
+ * An edit of what is coming: its next due date, its price and how often it comes. What was missed was
+ * due already, so it keeps its dates. With `restarts`, the bill had ended, and goes on from `next` with
+ * nothing due in between.
+ */
+export function withComing(
+  bill: Recurring,
+  payments: readonly Payment[],
+  next: string,
+  terms: Terms,
+  how: How,
+  today: string,
+  restarts = false,
+): Recurring {
+  const due = nextComing(bill, payments, today)
+  const same = sameTerms(termsAt(bill, payments, due), terms)
+  if (next === due && same && !restarts) return bill
+  const apart = withMissedApart(bill, payments, today, restarts)
+  const edited = withNext(apart, payments, due, next, terms, how, today)
+  return withMissedPrices(edited, apart, payments, same ? null : terms)
 }
 
 /**
@@ -324,6 +515,8 @@ export interface Due {
   readonly bill: Recurring
   readonly due: string
   readonly price: Money
+  /** What is still to pay of the price. Less than that once part of a missed one was paid. */
+  readonly left: Money
   /** How often it comes, as of this due date. */
   readonly everyMonths: number
   /** The percentage saved on top of the price, or 0. */
@@ -370,26 +563,29 @@ function asksOf(
   return asks
 }
 
-/** `start` is the month saving may start in, from `savesFrom`, or that of the due before. */
+/**
+ * How to save for one due date, of which `left` is still to pay. `start` is the month saving may start in, from
+ * `savesFrom`, or that of the due before.
+ */
 function savingFor(
   bill: Recurring,
   payments: readonly Payment[],
-  due: string,
+  { due, left, ...terms }: Terms & { readonly due: string; readonly left: Money },
   start: number,
   buffer: number,
   today: string,
 ): Saving {
-  const terms = termsAt(bill, payments, due)
   const from = Math.max(start, monthOf(due) - terms.everyMonths)
   const until = Math.max(from, monthOf(due) - 1)
   const month = monthOf(today)
   const asks = asksOf(bill, payments, { ...terms, date: due }, { from, until }, buffer, month)
   const whole = withBuffer(terms.amount, buffer)
   const window = { from: periodRange(monthAt(from)).first, until: periodRange(monthAt(until)).last }
-  // Due this month or missed: needed in full now, and nothing more is set aside for it.
+  // Due this month or missed: needed in full now, and nothing more is set aside for it. A buffer is for
+  // what may still go up, and what was missed has happened.
   if (monthOf(due) <= month || due < today) {
     const share = money(asks.at(-1) ?? 0)
-    return { ...window, share, monthly: money(0), shouldHave: whole }
+    return { ...window, share, monthly: money(0), shouldHave: due < today ? left : whole }
   }
   const saving = from <= month
   const share = money(asks[saving ? month - from : 0] ?? 0)
@@ -412,6 +608,9 @@ function savingFor(
 function savesFrom(bill: Recurring, payments: readonly Payment[]): number {
   const last = lastPayment(bill, payments)
   if (!last) return monthOf(bill.startDate)
+  // Of those from before what is coming moved, only the ones that counted then.
+  const before = bill.missed?.findLast(({ due, firstDue }) => paysFor(last, due, firstDue))
+  if (before) return monthOf(before.due <= last.date ? before.due : last.date)
   const lastDue = duesCovered(bill, payments, last).at(-1)?.due ?? last.due
   const caughtUp = last.due >= bill.firstDue && lastDue <= last.date
   return monthOf(caughtUp ? lastDue : last.date)
@@ -423,17 +622,34 @@ export function setAside(records: RecordSet, today: string): SetAside {
   const dues: Due[] = []
   for (const bill of records.recurring) {
     if (bill.deletedAt !== null) continue
-    const payments = paymentsOf(bill, records.payments)
+    const { covering: payments, partly } = settledOf(bill, records.payments)
     const buffer = bufferOf(bill, records.settings)
-    let due = unpaidFrom(bill, payments, bill.firstDue)
+    const isOver = (due: string) => bill.endDate !== null && due > bill.endDate
     let start = savesFrom(bill, payments)
-    while (bill.endDate === null || due <= bill.endDate) {
-      const saving = savingFor(bill, payments, due, start, buffer, today)
-      const { amount: price, everyMonths } = termsAt(bill, payments, due)
-      dues.push({ bill, due, price, everyMonths, buffer, overdue: due < today, saving })
-      if (due > last) break
+    const add = (one: Terms & { readonly due: string }) => {
+      const { due, amount: price, everyMonths } = one
+      const left = money(price.amount - (partly?.due === due ? partly.paid : 0))
+      const saving = savingFor(bill, payments, { ...one, left }, start, buffer, today)
+      dues.push({ bill, due, price, left, everyMonths, buffer, overdue: due < today, saving })
       // The next one saves as if this one were paid on time, so that paying it changes nothing.
       start = monthOf(due)
+    }
+    /** Whether the first one after this month is listed, which is the last to list. */
+    const hasNext = () => {
+      const newest = dues.at(-1)
+      return newest?.bill === bill && newest.due > last
+    }
+    const lastPaid = payments.at(-1)?.due ?? ''
+    for (const kept of missedBefore(bill, payments)) {
+      if (isOver(kept.due) || hasNext()) break
+      const began = start
+      add({ due: kept.due, ...keptTerms(bill, records.payments, kept) })
+      // Saving for the next one began at the last payment, when that is for a later one than this.
+      if (lastPaid > kept.due) start = began
+    }
+    let due = unpaidFrom(bill, payments, bill.firstDue)
+    while (!hasNext() && !isOver(due)) {
+      add({ due, ...termsAt(bill, payments, due) })
       due = dueAfter(bill, payments, due)
     }
   }

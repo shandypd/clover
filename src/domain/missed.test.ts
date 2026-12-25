@@ -6,7 +6,6 @@ import {
   countsToCorrect,
   missedOf,
   monthChoices,
-  monthsPaidBy,
   owedInAll,
   toPay,
 } from './missed.ts'
@@ -94,8 +93,6 @@ describe('example B: two quarters missed', () => {
 
   it('one payment covers both, and asks no more this month', () => {
     expect(figures([water])).toEqual([100_000, 900_000])
-    expect(paying(water)?.catchUp).toEqual([3, 6])
-    expect(monthChoices(3, [3, 6])).toEqual([3, 6, 12, 24, 36])
     expect(figures([water], [pays(water, 6, 600_000)])).toEqual([100_000, 300_000])
     expect(figures([water], [pays(water, 3, 300_000)])).toEqual([100_000, 600_000])
   })
@@ -108,25 +105,18 @@ describe('example C: the price went up between two missed payments', () => {
 
   it('counts each at its own price, and later ones at the latest', () => {
     expect(missed([gas])).toEqual([['Gas', ['2026-10-20', '2026-11-20'], 700_000]])
-    const pay = paying(gas)
-    if (!pay) throw new Error('Nothing to pay')
-    expect(pay.catchUp).toEqual([1, 2])
-    const costs = [1, 2, 3].map((months) => usualCost(pay, [], months).amount)
+    const costs = [1, 2, 3].map(
+      (months) => usualCost({ bill: gas, due: gas.firstDue }, [], months).amount,
+    )
     expect(costs).toEqual([300_000, 700_000, 1_100_000])
   })
 })
 
 describe('how many months to pay for', () => {
-  it('example D: every number up to five missed, then the usual longer ones', () => {
-    const five = paying(monthly('Five', 10_000, '2026-07-20'))
-    expect(five?.catchUp).toEqual([1, 2, 3, 4, 5])
-    expect(monthChoices(1, five?.catchUp)).toEqual([1, 2, 3, 4, 5, 6, 12, 24, 36])
-  })
-
-  it('with nothing missed, one period or more', () => {
+  it('of one not missed, one period or more', () => {
     expect(paying(monthly('Later', 10_000, '2027-01-20'))).toMatchObject({
       due: '2027-01-20',
-      catchUp: [],
+      missed: null,
     })
     expect(monthChoices(12)).toEqual([12, 24, 36])
     expect(monthChoices(1)).toEqual([1, 2, 3, 6, 12, 24, 36])
@@ -158,45 +148,16 @@ describe('how many months to pay for', () => {
     expect(counts({ ...five, endDate: '2026-10-31' }, two)).toEqual([1, 2, 3, 4])
   })
 
-  it('stops before one already paid, while what is owed counts all of them', () => {
+  it('counts what was missed on both sides of one already paid', () => {
     const paid = [pays(music, 1, 55_000, '2026-10-20')]
-    expect(missed([music], paid)).toEqual([['Music', ['2026-09-20', '2026-11-20'], 110_000]])
-    expect(paying(music, paid)?.catchUp).toEqual([1])
-  })
-
-  it('never more than the 120 months a payment may cover', () => {
-    const old = monthly('Old', 10_000, '2015-01-20')
-    expect(paying(old)?.catchUp.at(-1)).toBe(120)
-    expect(monthChoices(1, paying(old)?.catchUp).at(-1)).toBe(120)
+    const both = ['2026-09-20', '2026-11-20']
+    expect(missed([music], paid)).toEqual([['Music', both, 110_000]])
+    expect(paying(music, paid)?.missed?.dues.map(({ due }) => due)).toEqual(both)
   })
 
   it('counts a part of a due date that is covered in part', () => {
     const odd = monthly('Odd', 100_000, '2027-01-20', { everyMonths: 5 })
     expect(usualCost({ bill: odd, due: odd.firstDue }, [], 12)).toEqual(money(240_000))
-  })
-})
-
-describe('how many missed payments an amount pays', () => {
-  const months = (one: Recurring, ...amounts: number[]) => {
-    const pay = paying(one)
-    if (!pay) throw new Error('Nothing to pay')
-    return amounts.map((amount) => monthsPaidBy(pay, [], money(amount)))
-  }
-
-  it('as many as it comes to exactly, otherwise all of them', () => {
-    const three = monthly('Three', 300_000, '2026-09-20')
-    expect(months(three, 300_000, 600_000, 900_000, 350_000, 1_200_000)).toEqual([1, 2, 3, 3, 3])
-  })
-
-  it('each at its own price', () => {
-    const gas = monthly('Gas', 300_000, '2026-10-20', {
-      changes: [{ from: '2026-11-01', amount: money(400_000), everyMonths: 1, setAt: 1 }],
-    })
-    expect(months(gas, 300_000, 400_000, 600_000, 700_000)).toEqual([1, 2, 2, 2])
-  })
-
-  it('one period when nothing was missed', () => {
-    expect(months(monthly('Later', 300_000, '2027-01-20'), 300_000, 600_000)).toEqual([1, 1])
   })
 })
 

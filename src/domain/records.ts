@@ -49,6 +49,9 @@ const recordFields = {
 /** What a recurring payment costs, and how often. */
 const termsFields = { amount: positiveMoney, everyMonths: monthCount }
 
+/** A sum of several, so it may be above the most that one entry can be. */
+const sumSchema = z.strictObject({ ...moneySchema.shape, amount: z.number().int().nonnegative() })
+
 /**
  * Something paid again and again, such as a subscription or a yearly car tax. Only a plan: it moves
  * no money until a payment of it is recorded.
@@ -77,6 +80,26 @@ export const recurringSchema = z
         setAt: z.number(),
       }),
     ),
+    /**
+     * The day of the month it is due on, when that of `firstDue` is an earlier one because its month is
+     * too short.
+     */
+    dayOfMonth: z.number().int().min(29).max(31).optional(),
+    /**
+     * Due dates before `firstDue`, once what is coming was edited while some were missed, since that
+     * leaves what was already due as it was. Those paid are here too, to be due again when that payment
+     * goes. Each has the first due date that counted then, and its price once an edit would change it.
+     */
+    missed: z
+      .array(
+        z.strictObject({
+          due: day('Due date'),
+          firstDue: day('Due date'),
+          everyMonths: monthCount,
+          amount: positiveMoney.optional(),
+        }),
+      )
+      .optional(),
     /** Nothing is due after this day. Null while it goes on. */
     endDate: day('Ends on').nullable(),
     /** Its own buffer, where 0 is none. Null follows the default one in the settings. */
@@ -95,22 +118,34 @@ export type Recurring = z.infer<typeof recurringSchema>
  * on. With `setsPrice`, the ones after it cost the same and come as often, or every `everyMonths` at
  * the same price a month, once the months it covers were corrected. The price is read from here, so
  * correcting or deleting this payment corrects it too.
+ *
+ * With `missed` it is a top-up: any amount towards what was missed, the oldest first. What it covers is
+ * worked out, as topUps.ts says, and `due` and `months` are those of the oldest.
  */
-export const paymentSchema = z.strictObject({
-  ...recordFields,
-  /** The day it was paid. */
-  date: day('Date'),
-  amount: positiveMoney,
-  billId: z.string().min(1),
-  due: day('Due date'),
-  /** Made when adding the bill, for a due date that was worked out and not typed by the user. */
-  dueFilledIn: z.literal(true).optional(),
-  months: monthCount,
-  setsPrice: z.boolean(),
-  everyMonths: monthCount.optional(),
-  /** The bill's name when it was paid, so that it is still named once the bill is deleted. */
-  note,
-})
+export const paymentSchema = z
+  .strictObject({
+    ...recordFields,
+    /** The day it was paid. */
+    date: day('Date'),
+    amount: moneySchema,
+    billId: z.string().min(1),
+    due: day('Due date'),
+    /** Made when adding the bill, for a due date that was worked out and not typed by the user. */
+    dueFilledIn: z.literal(true).optional(),
+    months: monthCount,
+    setsPrice: z.boolean(),
+    everyMonths: monthCount.optional(),
+    /** The due dates that were missed and not cleared when it was paid, oldest first. */
+    missed: z.array(day('Due date')).min(1).optional(),
+    /** What was left of them before it. */
+    left: sumSchema.optional(),
+    /** What was left after it and not owed, as the real bills came to less. */
+    waived: sumSchema.optional(),
+    /** The bill's name when it was paid, so that it is still named once the bill is deleted. */
+    note,
+  })
+  // Nothing at all is paid only for what turned out not to be owed.
+  .refine(({ amount, waived }) => amount.amount > 0 || waived, 'Enter an amount above 0')
 
 export type Payment = z.infer<typeof paymentSchema>
 

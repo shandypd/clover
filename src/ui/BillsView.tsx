@@ -4,10 +4,11 @@ import { useEffect, useState } from 'react'
 import { db, readRecords } from '../data/db.ts'
 import { defaultBuffer, withBuffer } from '../domain/buffer.ts'
 import { rowsOf, type Row } from '../domain/dueRows.ts'
-import { missedOf, toPay, type ToPay } from '../domain/missed.ts'
+import { missedOf, missedWithout, toPay, type ToPay } from '../domain/missed.ts'
 import { formatDigits, type Money } from '../domain/money.ts'
 import type { Payment, Recurring } from '../domain/records.ts'
 import { costOf, setAside, type Due } from '../domain/recurring.ts'
+import { isTopUp } from '../domain/topUps.ts'
 import { AmountsMenu, type Per, type Shown } from './AmountsMenu.tsx'
 import { BillRow } from './BillRow.tsx'
 import { BillSheet, type BillTab } from './BillSheet.tsx'
@@ -20,6 +21,7 @@ import { AddToList, Empty, Loading } from './PageStates.tsx'
 import { PayForm } from './PayForm.tsx'
 import { RecurringForm } from './RecurringForm.tsx'
 import { SetAsideCard } from './SetAsideCard.tsx'
+import { TopUpForm } from './TopUpForm.tsx'
 
 type Open =
   | { kind: 'add' }
@@ -73,6 +75,7 @@ export function BillsView(props: {
   /** The name it has now, or had when it was paid once the bill is gone. */
   const nameOf = ({ billId, note }: Payment) =>
     records.recurring.find(({ id }) => id === billId)?.name ?? note
+  const without = open?.kind === 'payment' ? missedWithout(records, open.payment, today) : null
   const rows = rowsOf(plan.dues, today)
   const missed = missedOf(plan.dues)
   const withBuffers = rows.filter(({ due }) => due.buffer > 0)
@@ -90,7 +93,7 @@ export function BillsView(props: {
         <>
           <SetAsideCard plan={plan} />
           {missed.length > 0 && (
-            <MissedCard missed={missed} paid={paid} today={today} onEdit={edit} onPay={pay} />
+            <MissedCard missed={missed} paid={paid} today={today} onPay={pay} />
           )}
           {rows.length > 0 && (
             <section>
@@ -179,13 +182,24 @@ export function BillsView(props: {
       {open?.kind === 'payment' && (
         <Modal labelledBy="payment-title" onClose={close}>
           <h2 id="payment-title">Payment of {nameOf(open.payment)}</h2>
-          <PayForm
-            titleId="payment-title"
-            paying={open.payment}
-            records={records}
-            today={today}
-            onClose={close}
-          />
+          {isTopUp(open.payment) ? (
+            <TopUpForm
+              titleId="payment-title"
+              missed={without?.missed ?? null}
+              clearable={without?.itsOwn}
+              saved={open.payment}
+              today={today}
+              onClose={close}
+            />
+          ) : (
+            <PayForm
+              titleId="payment-title"
+              paying={open.payment}
+              records={records}
+              today={today}
+              onClose={close}
+            />
+          )}
         </Modal>
       )}
     </>
@@ -226,13 +240,15 @@ function DueRow(
     <BillRow
       entry={paid?.id ?? bill.id}
       name={bill.name}
-      detail={paid ? `Paid. Next due ${day}` : `Due ${day}`}
+      detail={
+        paid ? `${paid.amount.amount > 0 ? 'Paid' : 'Cleared'}. Next due ${day}` : `Due ${day}`
+      }
       figure={amountPer(due, per, buffered)}
       buffer={buffered ? buffer : 0}
       widest={props.widest}
       period={perText(per ?? everyMonths)}
       payNow={payNow}
-      onEdit={props.onEdit}
+      onOpen={props.onEdit}
       onPay={props.onPay}
     />
   )

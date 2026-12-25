@@ -1,8 +1,10 @@
 import 'fake-indexeddb/auto'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { money, type Money } from '../domain/money.ts'
-import type { Recurring } from '../domain/records.ts'
-import { nextDue, setAside, termsAt, withNext } from '../domain/recurring.ts'
+import { missedOf, missedWithout } from '../domain/missed.ts'
+import type { Payment, Recurring } from '../domain/records.ts'
+import { nextDue, setAside, termsAt, withComing, withNext } from '../domain/recurring.ts'
+import { topUpOf } from '../domain/topUps.ts'
 import { bill, carTax, carTaxPaid, records } from '../testData.ts'
 import { exportBackup, importBackup, type AppKind } from './backup.ts'
 import { CloverDatabase, readRecords } from './db.ts'
@@ -289,6 +291,148 @@ describe('paying a bill', () => {
     await deleteRecurring(laptop, id)
     await savePayment(laptop, paid, { ...payment(due), amount: money(5_900_000) })
     expect((await laptop.payments.get(paid))?.amount).toEqual(money(5_900_000))
+  })
+})
+
+describe('paying what was missed bit by bit', () => {
+  const internet = {
+    ...carTax,
+    name: 'Internet',
+    firstDue: '2026-09-20',
+    amount: money(300_000),
+    everyMonths: 1,
+  }
+  const missedOn = async (device: CloverDatabase) =>
+    missedOf(setAside(await readRecords(device), '2026-12-18').dues)[0]
+  /** What a form opened now would save. */
+  const draftOf = async (device: CloverDatabase, amount: number) => {
+    const missed = await missedOn(device)
+    if (!missed) throw new Error('Nothing is missed')
+    const paid = { date: '2026-12-18', amount: money(amount) }
+    const bill = { billId: missed.bill.id, note: 'Internet' }
+    return { ...bill, ...paid, ...topUpOf(missed) }
+  }
+  const pay = async (device: CloverDatabase, amount: number) =>
+    savePayment(device, null, await draftOf(device, amount))
+  const leftOn = async (device: CloverDatabase) => (await missedOn(device))?.owed.amount ?? 0
+
+  it('counts, corrects and deletes each payment', async () => {
+    await saveRecurring(laptop, null, internet)
+    const first = await pay(laptop, 100_000)
+    const second = await pay(laptop, 300_000)
+    expect(await leftOn(laptop)).toBe(500_000)
+    const stored = (await laptop.payments.get(first)) as Payment
+    const without = missedWithout(await readRecords(laptop), stored, '2026-12-18')
+    if (!without) throw new Error('Nothing to correct it against')
+    const amount = money(150_000)
+    const towards = topUpOf(without.missed)
+    const { billId, note, date } = stored
+    await savePayment(laptop, first, { billId, note, date, amount, ...towards })
+    expect(await leftOn(laptop)).toBe(450_000)
+    await deletePayment(laptop, second)
+    expect(await leftOn(laptop)).toBe(750_000)
+  })
+
+  it('refuses one from a form opened before something else cleared a month', async () => {
+    await saveRecurring(laptop, null, internet)
+    const old = await draftOf(laptop, 900_000)
+    await pay(laptop, 300_000)
+    await expect(savePayment(laptop, null, old)).rejects.toThrow('changed elsewhere')
+    // Also when it cleared none, but left less.
+    const older = await draftOf(laptop, 600_000)
+    await pay(laptop, 100_000)
+    await expect(savePayment(laptop, null, older)).rejects.toThrow('changed elsewhere')
+  })
+
+  it('refuses to cover a month that a payment made since paid, all or in part', async () => {
+    const id = await saveRecurring(laptop, null, internet)
+    const september = { ...carTaxPaid(id), date: '2026-09-20', due: '2026-09-20', months: 1 }
+    const paid = await savePayment(laptop, null, september)
+    const longer = () => savePayment(laptop, paid, { ...september, months: 2 })
+    await pay(laptop, 100_000)
+    await expect(longer()).rejects.toThrow('is paid in part already. Choose 1 month')
+    await pay(laptop, 200_000)
+    await expect(longer()).rejects.toThrow('is paid already. Choose 1 month')
+    expect(await leftOn(laptop)).toBe(300_000)
+  })
+
+  it('refuses to cover what is coming once that was edited apart', async () => {
+    const id = await saveRecurring(laptop, null, internet)
+    const september = { ...carTaxPaid(id), date: '2026-09-20', due: '2026-09-20', months: 1 }
+    const paid = await savePayment(laptop, null, september)
+    const { recurring, payments } = await readRecords(laptop)
+    const terms = { amount: money(350_000), everyMonths: 1 }
+    const bill = recurring[0] as Recurring
+    const dearer = withComing(bill, payments, '2026-12-20', terms, 'new', '2026-12-18')
+    await saveRecurring(laptop, id, dearer)
+    await expect(savePayment(laptop, paid, { ...september, months: 6 })).rejects.toThrow(
+      'Choose 3 months or fewer',
+    )
+    await savePayment(laptop, paid, { ...september, months: 3 })
+    expect(await leftOn(laptop)).toBe(0)
+  })
+
+  it('refuses nothing paid, unless nothing is owed', async () => {
+    await saveRecurring(laptop, null, internet)
+    await expect(pay(laptop, 0)).rejects.toThrow('Enter an amount above 0')
+    const draft = await draftOf(laptop, 0)
+    await savePayment(laptop, null, { ...draft, waived: money(900_000) })
+    expect(await leftOn(laptop)).toBe(0)
+  })
+
+  it('refuses to cover a month already paid, also once what is coming moved', async () => {
+    const id = await saveRecurring(laptop, null, internet)
+    const month = (due: string, months = 1) => ({ ...carTaxPaid(id), date: due, due, months })
+    const september = await savePayment(laptop, null, month('2026-09-20'))
+    await savePayment(laptop, null, month('2026-10-20'))
+    const { recurring, payments } = await readRecords(laptop)
+    const terms = { amount: money(300_000), everyMonths: 1 }
+    const bill = recurring[0] as Recurring
+    const moved = withComing(bill, payments, '2027-01-05', terms, 'new', '2026-12-18')
+    await saveRecurring(laptop, id, moved)
+    await expect(savePayment(laptop, september, month('2026-09-20', 3))).rejects.toThrow(
+      'is paid already',
+    )
+    expect(await leftOn(laptop)).toBe(300_000)
+  })
+
+  it('adds up what two devices paid, also when one moved what is coming', async () => {
+    const id = await saveRecurring(laptop, null, internet)
+    await pay(laptop, 100_000)
+    await copy(laptop, phone)
+    await pay(laptop, 200_000)
+    await pay(phone, 300_000)
+    const { recurring, payments } = await readRecords(phone)
+    const bill = recurring[0] as Recurring
+    const terms = { amount: money(300_000), everyMonths: 1 }
+    const moved = withComing(bill, payments, '2027-01-05', terms, 'new', '2026-12-18')
+    await saveRecurring(phone, id, moved)
+    expect((await copy(laptop, phone)).toCheck).toEqual([])
+    expect((await copy(phone, laptop)).toCheck).toEqual([])
+    expect(await leftOn(laptop)).toBe(300_000)
+    expect(await readRecords(laptop)).toEqual(await readRecords(phone))
+  })
+
+  it('lists it when both devices paid all of it', async () => {
+    await saveRecurring(laptop, null, internet)
+    await copy(laptop, phone)
+    await pay(laptop, 900_000)
+    await pay(phone, 900_000)
+    expect((await copy(phone, laptop)).toCheck).toEqual([
+      'Internet: 900.000 more paid than was missed',
+    ])
+    expect(await leftOn(laptop)).toBe(0)
+  })
+
+  it('keeps the last payment of a new bill when what is coming moves', async () => {
+    const id = await on('2026-08-25', () => addPaidBill(laptop, internet, '2026-08-20'))
+    const { recurring, payments } = await readRecords(laptop)
+    const terms = { amount: money(300_000), everyMonths: 1 }
+    const bill = recurring[0] as Recurring
+    const moved = withComing(bill, payments, '2027-01-05', terms, 'new', '2026-12-18')
+    await saveRecurring(laptop, id, moved)
+    expect((await readRecords(laptop)).payments).toMatchObject([{ due: '2026-08-20' }])
+    expect(await leftOn(laptop)).toBe(900_000)
   })
 })
 

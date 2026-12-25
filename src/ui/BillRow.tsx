@@ -22,7 +22,7 @@ export function BillRow(props: {
   period?: string
   /** Missed, or due this month. */
   payNow: boolean
-  onEdit: () => void
+  onOpen: () => void
   onPay: () => void
 }) {
   const { name, detail, buffer, widest = '', period, payNow } = props
@@ -34,7 +34,7 @@ export function BillRow(props: {
   useEffect(() => (row.current ? swipeLeft(row.current, () => swiped()) : undefined), [])
   return (
     <li ref={row} className={payNow ? 'due pay-now' : 'due'} data-entry={props.entry}>
-      <button type="button" className="row" onClick={props.onEdit}>
+      <button type="button" className="row" onClick={props.onOpen}>
         <ListText name={name} detail={detail} />
         <span className="amount" style={fitted(room)}>
           {buffer ? (

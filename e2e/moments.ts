@@ -76,7 +76,7 @@ export async function switchBuffer(phone: Phone) {
 export async function openPay(phone: Phone, name: string) {
   await phone.tap(name)
   await phone.tap('Pay')
-  await phone.see('Pays for')
+  await phone.see('Yesterday')
 }
 
 /** Pays a bill from its row, with what was typed as the amount, today. */
@@ -88,17 +88,17 @@ export async function payBill(phone: Phone, name: string, amount?: string) {
 }
 
 /**
- * A phone with Internet, 300.000 a month, just paid a day late with what was typed, and its payment
- * open. Another amount is the price of the next ones too.
+ * A phone with Internet, 300.000 a month, just paid on its due date with what was typed, and its
+ * payment open. Another amount is the price of the next ones too.
  */
 export async function internetPaid(phone: Phone, amount: string) {
-  await addBill(phone, 'Internet', '300000', '2026-12-18')
+  await addBill(phone, 'Internet', '300000', '2026-12-19')
   await openPay(phone, 'Internet')
   await phone.fill('Amount', amount)
   await phone.tap('Save')
   await phone.closed()
   await phone.tap('Internet')
-  await phone.tap('19 Dec Due 18 Dec')
+  await phone.tap('19 Dec Due 19 Dec')
   // Taps are ignored for a moment after the bill's sheet closes, as they may be a second one.
   await phone.settled()
 }

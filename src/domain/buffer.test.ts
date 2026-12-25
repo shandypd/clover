@@ -60,10 +60,10 @@ describe('what to set aside', () => {
     expect(figures([carTax], [paid()], 20)).toEqual([600_000, 4_800_000])
   })
 
-  it('has the price and the buffer by the end of the month before it is due, and until it is paid', () => {
+  it('has the price and the buffer by the end of the month before it is due, and the price alone once missed', () => {
     expect(figures([carTax], [paid()], 10, '2027-04-30')).toEqual([550_000, 6_600_000])
-    // The next one is saved for from May on.
-    expect(figures([carTax], [paid()], 10, '2027-05-20')).toEqual([550_000, 7_150_000])
+    // Missed, it is 6.000.000 without its buffer. The next one is saved for from May on.
+    expect(figures([carTax], [paid()], 10, '2027-05-20')).toEqual([550_000, 6_550_000])
   })
 
   it('counts one due this month and the next one, each with the buffer', () => {

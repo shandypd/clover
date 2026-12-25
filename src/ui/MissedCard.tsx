@@ -14,7 +14,6 @@ export function MissedCard(props: {
   /** The payment just made. Its bill says so while more of it is missed. */
   paid: Payment | null
   today: string
-  onEdit: (bill: Recurring) => void
   onPay: (bill: Recurring) => void
 }) {
   const { missed, paid, today } = props
@@ -33,11 +32,12 @@ export function MissedCard(props: {
             key={one.bill.id}
             entry={one.bill.id === paid?.billId ? paid.id : one.bill.id}
             name={one.bill.name}
-            detail={sinceText(one, one.bill.id === paid?.billId, today)}
+            detail={sinceText(one, paidOf(one, paid), today)}
             figure={one.owed}
-            period={whatFor(one)}
+            period={one.partly || paidOf(one, paid) ? 'left' : whatFor(one)}
             payNow
-            onEdit={() => props.onEdit(one.bill)}
+            // What was missed is there to be paid, and Amount in Edit is the price.
+            onOpen={() => props.onPay(one.bill)}
             onPay={() => props.onPay(one.bill)}
           />
         ))}
@@ -51,9 +51,14 @@ export function MissedCard(props: {
   )
 }
 
-function sinceText({ dues }: Missed, paid: boolean, today: string) {
+/** The payment just made, when it was towards this. An app left open may show one missed since. */
+const paidOf = ({ bill, dues: [oldest] }: Missed, paid: Payment | null) =>
+  paid?.billId === bill.id && paid.missed?.some((due) => due === oldest?.due) ? paid : null
+
+function sinceText({ dues }: Missed, paid: Payment | null, today: string) {
   const day = missedDay(dues[0]?.due ?? today, today)
-  if (paid) return `Paid. Rest ${dues.length > 1 ? 'since' : 'due'} ${day}`
+  if (paid)
+    return `Paid ${formatDigits(paid.amount)}. Rest ${dues.length > 1 ? 'since' : 'due'} ${day}`
   return `${dues.length > 1 ? 'Since' : 'Due'} ${day}`
 }
 

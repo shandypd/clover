@@ -3,23 +3,25 @@ import { bill, deleted, payment, settings } from '../testData.ts'
 import { withBuffer } from './buffer.ts'
 import { rowsOf } from './dueRows.ts'
 import { incomingWins, type Mergeable } from './merge.ts'
-import { missedOf, toPay } from './missed.ts'
+import { missedOf, type Missed } from './missed.ts'
 import { money } from './money.ts'
 import { monthAt, monthOf, periodOf, periodRange } from './period.ts'
 import type { Payment, RecordSet, Recurring } from './records.ts'
 import {
   biggestAsks,
+  nextComing,
   nextDue,
   perMonth,
   setAside,
   termsAt,
-  usualCost,
   type Due,
   duesCovered,
+  withComing,
   withNext,
   withTerms,
 } from './recurring.ts'
 import { ruleProblems } from './rules.ts'
+import { topUpOf } from './topUps.ts'
 
 /**
  * What must hold for any history, checked on many made-up ones. Each comes from its number, so a
@@ -132,8 +134,24 @@ const inEvery = (check: (all: RecordSet, random: Random) => void) => () => {
 const sum = (list: readonly { amount: number }[]) =>
   list.reduce((total, { amount }) => total + amount, 0)
 
-/** What is saved for a due date: its price with its buffer. */
-const whole = ({ price, buffer }: Due) => withBuffer(price, buffer)
+/** What is needed for a due date: its price, with its buffer until it is missed. */
+const whole = ({ price, buffer, overdue }: Due) => (overdue ? price : withBuffer(price, buffer))
+
+const missedOfBill = (dues: readonly Due[], id: string) => {
+  const missed = missedOf(dues).find((one) => one.bill.id === id)
+  if (!missed) throw new Error(`${id} is not missed`)
+  return missed
+}
+
+/** A payment of any amount towards what was missed. */
+const topUp = (missed: Missed, amount: number, nothingLeft = false, id = 'top-up') =>
+  payment(id, {
+    date: TODAY,
+    amount: money(amount),
+    billId: missed.bill.id,
+    note: missed.bill.name,
+    ...topUpOf(missed, nothingLeft ? missed.owed.amount - amount : 0),
+  })
 
 describe('any history', () => {
   it(
@@ -328,22 +346,8 @@ describe('any history', () => {
       const all = withPriceChanges(history, random)
       const before = setAside(all, TODAY)
       for (const { bill: one, dues, owed } of missedOf(before.dues)) {
-        const pay = toPay(before.dues.filter(({ bill: other }) => other.id === one.id))
-        const months = pay?.catchUp.at(-1)
-        // Some of them were paid already, so that one payment cannot cover the rest.
-        if (!pay || !months || pay.catchUp.length < dues.length) continue
         if (dues.length > 1) several++
-        const amount = usualCost(pay, all.payments, months)
-        expect(amount, one.id).toEqual(owed)
-        const paid = payment(`${one.id} caught up`, {
-          date: TODAY,
-          amount,
-          billId: one.id,
-          due: pay.due,
-          months,
-          setsPrice: false,
-          note: one.name,
-        })
+        const paid = topUp(missedOfBill(before.dues, one.id), owed.amount)
         const after = setAside({ ...all, payments: [...all.payments, paid] }, TODAY)
         expect(after.monthly, one.id).toEqual(before.monthly)
         expect(after.shouldHave.amount, one.id).toBe(
@@ -354,6 +358,76 @@ describe('any history', () => {
     })()
     // The histories do have what this is about.
     expect(several).toBeGreaterThan(20)
+  })
+
+  it('loses nothing that was paid towards what was missed, whatever changes in between', () => {
+    const happened = { paid: 0, settled: 0, deleted: 0, moved: 0, priced: 0 }
+    inEvery((history, random) => {
+      let all = withPriceChanges(history, random)
+      for (const { bill: one, owed } of missedOf(setAside(all, TODAY).dues)) {
+        const billNow = () => all.recurring.find(({ id }) => id === one.id) ?? one
+        const leftNow = () =>
+          missedOf(setAside(all, TODAY).dues).find((missed) => missed.bill.id === one.id)
+        const often = () =>
+          termsAt(billNow(), all.payments, nextComing(billNow(), all.payments, TODAY)).everyMonths
+        const mine = new Map<string, number>()
+        let expected = owed.amount
+        for (let step = 0; step < 6; step++) {
+          const missed = leftNow()
+          const { monthly } = setAside(all, TODAY)
+          const what = random(6)
+          if (what < 2 && missed) {
+            const nothingLeft = random(4) === 0
+            const amount = 1 + random(missed.owed.amount)
+            const paid = topUp(missed, amount, nothingLeft, `${one.id} top-up ${step}`)
+            all = { ...all, payments: [...all.payments, { ...paid, createdAt: 100 + step }] }
+            const counted = amount + (paid.waived?.amount ?? 0)
+            mine.set(paid.id, counted)
+            expected -= counted
+            expect(setAside(all, TODAY).monthly).toEqual(monthly)
+            happened[nothingLeft ? 'settled' : 'paid']++
+          } else if (what === 2 && mine.size > 0) {
+            const id = [...mine.keys()][random(mine.size)]
+            all = { ...all, payments: all.payments.filter((payment) => payment.id !== id) }
+            expected += mine.get(id ?? '') ?? 0
+            mine.delete(id ?? '')
+            happened.deleted++
+          } else if (
+            what === 3 &&
+            missed &&
+            missed.dues.every((one) => one.everyMonths === often())
+          ) {
+            // Those still missed cost the new price, less what was paid of the oldest.
+            const price = money(1 + random(5_000_000))
+            const paid = sum(missed.dues.map(({ price }) => price)) - missed.owed.amount
+            const due = nextComing(billNow(), all.payments, TODAY)
+            const terms = { amount: price, everyMonths: often() }
+            const how = random(2) === 0 ? 'new' : 'fix'
+            const edited = withComing(billNow(), all.payments, due, terms, how, TODAY)
+            const recurring = all.recurring.map((other) => (other.id === one.id ? edited : other))
+            if (edited === billNow()) continue
+            all = { ...all, recurring }
+            expected = Math.max(0, price.amount * missed.dues.length - paid)
+            // What a lower price leaves over is not owed again when a payment goes.
+            if (price.amount * missed.dues.length < paid) break
+            happened.priced++
+          } else if (what > 3) {
+            const due = nextComing(billNow(), all.payments, TODAY)
+            const { amount, everyMonths } = termsAt(billNow(), all.payments, due)
+            const next = random(2) === 0 ? due : `2027-0${1 + random(9)}-${10 + random(18)}`
+            const terms = { amount, everyMonths: [everyMonths, 1, 3, 12][random(4)] ?? 1 }
+            const how = random(2) === 0 ? 'new' : 'fix'
+            const edited = withComing(billNow(), all.payments, next, terms, how, TODAY)
+            const recurring = all.recurring.map((other) => (other.id === one.id ? edited : other))
+            all = { ...all, recurring }
+            happened.moved++
+          }
+          expect(leftNow()?.owed.amount ?? 0, `${one.id} step ${step}`).toBe(expected)
+        }
+      }
+    })()
+    // The histories do have what this is about.
+    for (const times of Object.values(happened)) expect(times).toBeGreaterThan(50)
   })
 
   it(

@@ -63,6 +63,8 @@ export function ruleProblems(
     if (!bill && !unreadable.has(payment.billId)) {
       problems.push(`${about}: its bill is not on this device`)
     }
+    // Several top-ups can be for the same due date. paidTooMuch in missed.ts checks those.
+    if (payment.missed) continue
     const before = earlier.get(payment.billId) ?? []
     // One from before the first due date was made before that was moved, and covers no more.
     const covered = before.some(

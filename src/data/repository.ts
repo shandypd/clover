@@ -15,7 +15,8 @@ import {
   type TableName,
 } from '../domain/records.ts'
 import { monthOf } from '../domain/period.ts'
-import { dueBefore, lastPayment, nextDue } from '../domain/recurring.ts'
+import { dueBefore, lastPayment, nextDue, setAside, settledOf } from '../domain/recurring.ts'
+import { missedOf, missedWithout } from '../domain/missed.ts'
 import { covers, isFuture, paidUntilText, showDate } from '../domain/rules.ts'
 import type { CloverDatabase } from './db.ts'
 
@@ -122,6 +123,11 @@ export const savePayment = (
     refuseFuture(draft.date, existing?.date, 'The date')
     const payments = await db.payments.toArray()
     const bill = await db.recurring.get(draft.billId)
+    if (draft.missed) {
+      const paysTheSame = existing && sameContent(whatItPays(draft), whatItPays(existing))
+      if (!paysTheSame) refuseOldMissed(draft, existing, bill, payments)
+      return
+    }
     // One that already overlaps, as after an import, can still be corrected within what it covered.
     if (!existing || !coversNoMore(draft, existing))
       refuseOverlap(draft, existing?.id, bill, payments)
@@ -129,6 +135,32 @@ export const savePayment = (
     if (!bill || bill.deletedAt !== null) throw new Error('This bill was deleted')
     if (nextDue(bill, payments) !== draft.due) throw changedError()
   })
+
+const whatItPays = ({ amount, missed, left, waived }: PaymentDraft) => ({
+  amount,
+  missed,
+  left,
+  waived,
+})
+
+/** Throws when a top-up is not for exactly what is left now, as when some was paid in another tab. */
+function refuseOldMissed(
+  draft: PaymentDraft,
+  existing: Payment | undefined,
+  bill: Recurring | undefined,
+  payments: readonly Payment[],
+) {
+  if (!bill || bill.deletedAt !== null) throw new Error('This bill was deleted')
+  const records = { recurring: [bill], payments: [...payments], settings: [] }
+  const today = isoDay(new Date())
+  const missed = existing
+    ? missedWithout(records, existing, today)?.missed
+    : missedOf(setAside(records, today).dues)[0]
+  // Others may pay all that is missed, which leaves nothing to compare a correction with.
+  if (existing && !missed && draft.left?.amount === existing.left?.amount) return
+  const now = missed && { missed: missed.dues.map(({ due }) => due), left: missed.owed }
+  if (!sameContent(now, { missed: draft.missed, left: draft.left })) throw changedError()
+}
 
 /** Whether a payment covers only months of the same bill that it covered already. */
 const coversNoMore = (draft: PaymentDraft, existing: Payment) =>
@@ -143,18 +175,34 @@ function refuseOverlap(
   bill: Recurring | undefined,
   payments: readonly Payment[],
 ) {
-  // One from before the first due date was made before that was moved, and covers no more.
-  if (bill && draft.due < bill.firstDue) return
-  const later = payments
-    .filter((other) => other.billId === draft.billId && other.id !== id && other.deletedAt === null)
+  /** The first due date that counted for one, or null when it counts no more since that moved. */
+  const countedFrom = (due: string) => {
+    if (!bill || due >= bill.firstDue) return bill?.firstDue ?? ''
+    return bill.missed?.find((kept) => kept.due === due)?.firstDue ?? null
+  }
+  const from = countedFrom(draft.due)
+  if (from === null) return
+  // With the saved one too, or what top-ups paid would count for its own months instead.
+  const { covering, partly } = bill ? settledOf(bill, payments) : { covering: [], partly: null }
+  const later = [...covering.filter((other) => other.id !== id), ...(partly ? [partly] : [])]
     .filter((other) => other.due > draft.due && covers(draft, monthOf(other.due)))
+    .filter((other) => countedFrom(other.due) === from)
     .sort((a, b) => a.due.localeCompare(b.due))[0]
+  if (!later && bill && draft.due < bill.firstDue) {
+    const most = monthOf(bill.firstDue) - monthOf(draft.due)
+    if (draft.months > most) {
+      throw new Error(
+        `This was before ${showDate(bill.firstDue)}, which is paid apart. Choose ${monthsOrFewer(most)}.`,
+      )
+    }
+  }
   if (!later) return
   const most = monthOf(later.due) - monthOf(draft.due)
-  throw new Error(
-    `${showDate(later.due)} is paid already. Choose ${most} month${most === 1 ? '' : 's'} or fewer.`,
-  )
+  const paid = later === partly ? 'paid in part' : 'paid'
+  throw new Error(`${showDate(later.due)} is ${paid} already. Choose ${monthsOrFewer(most)}.`)
 }
+
+const monthsOrFewer = (most: number) => `${most} month${most === 1 ? '' : 's'} or fewer`
 
 /** The bill is due again for what the payment covered. */
 export const deletePayment = (db: CloverDatabase, id: string) => remove(db, 'payments', id)
@@ -169,8 +217,8 @@ export const saveRecurring = (
   save(db, 'recurring', recurringSchema, id, draft, seen, async (existing) => {
     if (!existing || draft.firstDue === existing.firstDue) return
     const last = lastPayment(existing, await db.payments.toArray())
-    // A due date that the user never typed follows.
-    if (last?.dueFilledIn) {
+    // A due date that the user never typed follows, unless one was missed since.
+    if (last?.dueFilledIn && !draft.missed) {
       await save(
         db,
         'payments',

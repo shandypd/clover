@@ -13,16 +13,17 @@ import type { Payment, Recurring } from '../domain/records.ts'
 import {
   countsFrom,
   lastPayment,
-  nextDue,
+  nextComing,
   termsAt,
-  withNext,
+  withComing,
   type Due,
 } from '../domain/recurring.ts'
 import { paidUntilText } from '../domain/rules.ts'
+import { isTopUp } from '../domain/topUps.ts'
 import { AmountInput, DateField, Errors, Field, Switch } from './fields.tsx'
 import { DialogActions } from './Modal.tsx'
 import { FormError, amountText, readAmount, readBuffer, text } from './formInput.ts'
-import { dueDay, fitted, oftenLabel, periodShort, TARGET, THIS_MONTH } from './format.ts'
+import { dueDay, fitted, missedDay, oftenLabel, periodShort, TARGET, THIS_MONTH } from './format.ts'
 import { useMayLeave } from './leaving.ts'
 import { ListText } from './ListText.tsx'
 import { BufferField } from './recurringFields.tsx'
@@ -55,7 +56,8 @@ export function RecurringForm(props: {
   const { bill, today, onClose } = props
   const { errors, busy, attempt } = useSaving(onClose)
   const mayLeave = useMayLeave()
-  const due = bill && nextDue(bill, props.payments)
+  // What was missed was due already, so only what is coming can move.
+  const due = bill && nextComing(bill, props.payments, today)
   const terms = bill && due ? termsAt(bill, props.payments, due) : null
   const listed = terms === null || OFTEN.includes(terms.everyMonths)
 
@@ -71,7 +73,12 @@ export function RecurringForm(props: {
     terms !== null &&
     ((typed !== null && typed.amount !== terms.amount.amount) ||
       (everyMonths > 0 && everyMonths !== terms.everyMonths))
-  const priceFrom = day && everyMonths > 0 ? countsFrom(day, Math.floor(everyMonths), today) : null
+  // A new price is for what was missed too, unless that came more or less often, so cost another time.
+  const missed = props.dues.filter(({ overdue }) => overdue)
+  const repriced = missed.filter((one) => one.everyMonths === everyMonths)
+  const priced = repriced[0]?.due ?? day
+  const priceFrom =
+    priced && everyMonths > 0 ? countsFrom(priced, Math.floor(everyMonths), today) : null
 
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
@@ -93,16 +100,28 @@ export function RecurringForm(props: {
         if (last && next !== due && next === bill.firstDue) {
           throw new FormError(paidUntilText(last.due))
         }
+        const missed = props.dues.findLast(({ overdue }) => overdue)
+        if (missed && next !== due && next <= missed.due) {
+          throw new FormError(
+            `Next due must be after ${dueDay(missed.due, today)}, which was missed`,
+          )
+        }
         const terms = { amount: price, everyMonths }
-        const priced = withNext(bill, props.payments, due, next, terms, how, today)
-        const { startDate, firstDue, changes } = priced
+        const { endDate } = fields
+        // It had ended, and goes on again from what the form says is next.
+        const restarts =
+          bill.endDate !== null && bill.endDate < due && (endDate === null || endDate >= due)
+        const edited = withComing(bill, props.payments, next, terms, how, today, restarts)
+        const { startDate, firstDue, changes, missed: missedBefore, dayOfMonth } = edited
         draft = {
           ...fields,
           startDate,
           firstDue,
-          amount: priced.amount,
-          everyMonths: priced.everyMonths,
+          amount: edited.amount,
+          everyMonths: edited.everyMonths,
           changes,
+          ...(missedBefore && { missed: missedBefore }),
+          ...(dayOfMonth && { dayOfMonth }),
           buffer: readBuffer(form),
         }
       } else {
@@ -207,6 +226,7 @@ export function RecurringForm(props: {
             {how === 'fix'
               ? 'Earlier months change too.'
               : priceFrom && `Counts from ${periodShort(priceFrom, today)} on.`}
+            {repriced.length < missed.length && ' What was missed keeps its price.'}
           </small>
         </div>
       )}
@@ -235,9 +255,11 @@ export function RecurringForm(props: {
                   <ListText
                     name={dueDay(payment.date, today)}
                     detail={
-                      payment.months > 1
-                        ? `${payment.months} months from ${dueDay(payment.due, today)}`
-                        : `Due ${dueDay(payment.due, today)}`
+                      isTopUp(payment)
+                        ? `Missed since ${missedDay(payment.due, today)}`
+                        : payment.months > 1
+                          ? `${payment.months} months from ${dueDay(payment.due, today)}`
+                          : `Due ${dueDay(payment.due, today)}`
                     }
                   />
                   <span className="amount" style={fitted(formatDigits(payment.amount))}>

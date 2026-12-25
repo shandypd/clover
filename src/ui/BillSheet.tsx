@@ -8,6 +8,7 @@ import { useMayLeave } from './leaving.ts'
 import { Modal } from './Modal.tsx'
 import { PayForm } from './PayForm.tsx'
 import { RecurringForm } from './RecurringForm.tsx'
+import { TopUpForm } from './TopUpForm.tsx'
 
 export type BillTab = 'pay' | 'edit'
 
@@ -35,7 +36,15 @@ export function BillSheet(props: {
     <Modal labelledBy="bill-title" tall onClose={onClose}>
       <h2 id="bill-title">{bill.name}</h2>
       {paying && <Tabs tab={tab} onTab={setTab} />}
-      {paying && tab === 'pay' ? (
+      {paying?.missed && tab === 'pay' ? (
+        <TopUpForm
+          titleId="bill-title"
+          missed={paying.missed}
+          today={today}
+          onPaid={props.onPaid}
+          onClose={onClose}
+        />
+      ) : paying && tab === 'pay' ? (
         <PayForm
           titleId="bill-title"
           paying={paying}

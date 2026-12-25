@@ -1,17 +1,19 @@
-import { money, type Money } from './money.ts'
+import { formatDigits, money, type Money } from './money.ts'
 import { monthOf } from './period.ts'
-import type { Payment, Recurring } from './records.ts'
-import { duesCovered, setAside, termsAt, usualCost, type Due } from './recurring.ts'
+import type { Payment, RecordSet, Recurring } from './records.ts'
+import { duesCovered, setAside, settledOf, type Due } from './recurring.ts'
 
-/** What was missed, so due before today and not paid, and catching up on it in one payment. */
+/** What was missed, so due before today and not paid, and what is left of it. */
 
 /** A bill with missed payments. */
 export interface Missed {
   readonly bill: Recurring
   /** Oldest first. */
   readonly dues: readonly Due[]
-  /** Each at its own price. */
+  /** What is left to pay of them, each at its own price. */
   readonly owed: Money
+  /** Part of the oldest one was paid. */
+  readonly partly: boolean
 }
 
 const sumOf = (amounts: readonly Money[]) =>
@@ -26,55 +28,64 @@ export function missedOf(dues: readonly Due[]): Missed[] {
   return [...byBill.values()].flatMap((ofBill) => {
     const [oldest] = ofBill
     if (!oldest) return []
-    return [{ bill: oldest.bill, dues: ofBill, owed: sumOf(ofBill.map(({ price }) => price)) }]
+    const partly = ofBill.some(({ price, left }) => left.amount < price.amount)
+    return [
+      { bill: oldest.bill, dues: ofBill, owed: sumOf(ofBill.map(({ left }) => left)), partly },
+    ]
   })
 }
 
 export const owedInAll = (missed: readonly Missed[]) => sumOf(missed.map(({ owed }) => owed))
+
+/** What a saved top-up can be corrected against. */
+export interface Without {
+  /** What is missed without it. */
+  readonly missed: Missed
+  /** What is left of the due dates it was for. "Nothing left to pay" never clears one missed since. */
+  readonly itsOwn: Money
+}
+
+export function missedWithout(
+  { payments, ...records }: RecordSet,
+  { id, billId, missed: wasFor = [] }: Payment,
+  today: string,
+): Without | null {
+  const others = payments.filter((payment) => payment.id !== id)
+  const { dues } = setAside({ ...records, payments: others }, today)
+  const missed = missedOf(dues).find(({ bill }) => bill.id === billId)
+  if (!missed) return null
+  const newest = wasFor.at(-1) ?? ''
+  const own = missed.dues.filter(({ due }) => due <= newest)
+  return { missed, itsOwn: sumOf(own.map(({ left }) => left)) }
+}
+
+/** Bills that top-ups paid too much of, in words, as two devices can each pay all of one. */
+export const paidTooMuch = ({ recurring, payments }: RecordSet): string[] =>
+  recurring
+    .map(({ name, ...bill }) => ({
+      name,
+      over: settledOf({ name, ...bill }, payments).over,
+    }))
+    .filter(({ over }) => over > 0)
+    .map(({ name, over }) => `${name}: ${formatDigits(money(over))} more paid than was missed`)
 
 /** What a new payment of a bill starts from. */
 export interface ToPay {
   readonly bill: Recurring
   /** The oldest due date that is unpaid. */
   readonly due: string
-  /** Months from `due` that cover the first missed payment, the first two, and so on. */
-  readonly catchUp: readonly number[]
+  /** What was missed, which is paid first. */
+  readonly missed: Missed | null
 }
 
 /** The most months that one payment may cover. */
 const MOST_MONTHS = 120
 
-/**
- * What to pay of a bill, from all that is unpaid of it. One payment covers months in one run, so it
- * catches up only until a due date that was already paid.
- */
+/** What to pay of a bill, from all that is unpaid of it. */
 export function toPay(ofBill: readonly Due[]): ToPay | null {
   const [oldest] = ofBill
   if (!oldest) return null
-  const catchUp: number[] = []
-  let months = 0
-  for (const { due, everyMonths, overdue } of ofBill) {
-    const follows = monthOf(due) === monthOf(oldest.due) + months
-    months += everyMonths
-    if (!overdue || !follows || months > MOST_MONTHS) break
-    catchUp.push(months)
-  }
-  return { bill: oldest.bill, due: oldest.due, catchUp }
-}
-
-/**
- * The months that an amount pays for: as many missed payments as it comes to exactly, the oldest
- * first. Any other amount is for all that was missed, or for one period when nothing was.
- */
-export function monthsPaidBy(
-  pay: ToPay,
-  payments: readonly Payment[],
-  amount: Money | null,
-): number {
-  const exact = pay.catchUp.find(
-    (months) => usualCost(pay, payments, months).amount === amount?.amount,
-  )
-  return exact ?? pay.catchUp.at(-1) ?? termsAt(pay.bill, payments, pay.due).everyMonths
+  return { bill: oldest.bill, due: oldest.due, missed: missedOf(ofBill)[0] ?? null }
 }
 
 /** Months from its due date that cover the first due date a payment covers, the first two, and so on. */
