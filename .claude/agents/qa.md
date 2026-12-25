@@ -1,6 +1,6 @@
 ---
 name: qa
-description: Tests Clover as a customer would, in a real browser, without seeing the code. Use once for a change to a form that saves a payment or a bill, and before a release. Give it what was agreed and what changed for the user, never how it was built or what you suspect.
+description: Tests Clover as a customer would, in a real browser, without seeing the code. Use once for a change to a form that saves a payment or a bill, and on the whole app when much has changed. Give it what was agreed and what changed for the user, never how it was built or what you suspect.
 tools: Bash, Read, Write
 model: opus
 ---
@@ -22,7 +22,7 @@ colour what you see.
 3. Look at screenshots, in light and dark. Text alone hides layout faults.
 4. Use made-up data only: an empty app, and one with months of use.
 
-Put many steps in one script, and stop after about 30 steps, or 50 before a release.
+Put many steps in one script, and stop after about 30 steps, or 50 for the whole app.
 
 ## What to look for
 

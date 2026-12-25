@@ -436,6 +436,22 @@ describe('paying what was missed bit by bit', () => {
   })
 })
 
+it('a payment made again after the next due date moved to within its months can be saved', async () => {
+  const yearly = { ...carTax, firstDue: '2026-12-10', amount: money(3_600_000) }
+  const id = await on('2026-12-05', () => saveRecurring(laptop, null, yearly))
+  const pay = { ...carTaxPaid(id), date: '2026-12-05', due: '2026-12-10', months: 12 }
+  const first = await on('2026-12-05', () => savePayment(laptop, null, pay))
+  const all = await readRecords(laptop)
+  const terms = { amount: yearly.amount, everyMonths: 12 }
+  const bill = all.recurring[0] as Recurring
+  const moved = withComing(bill, all.payments, '2027-09-10', terms, 'new', '2026-12-05')
+  await saveRecurring(laptop, id, moved)
+  await deletePayment(laptop, first)
+  await on('2026-12-05', () => savePayment(laptop, null, pay))
+  const { dues } = setAside(await readRecords(laptop), '2026-12-05')
+  expect(dues.map(({ due }) => due)).toEqual(['2027-09-10'])
+})
+
 describe('adding a bill paid before', () => {
   const carTax2027 = { ...carTax, firstDue: '2027-03-10', amount: money(2_400_000) }
 

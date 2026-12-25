@@ -189,7 +189,9 @@ function refuseOverlap(
     .filter((other) => countedFrom(other.due) === from)
     .sort((a, b) => a.due.localeCompare(b.due))[0]
   if (!later && bill && draft.due < bill.firstDue) {
-    const most = monthOf(bill.firstDue) - monthOf(draft.due)
+    // Its own period may reach past the first due date, once that was moved to be sooner.
+    const own = bill.missed?.find((kept) => kept.due === draft.due)?.everyMonths ?? 0
+    const most = Math.max(own, monthOf(bill.firstDue) - monthOf(draft.due))
     if (draft.months > most) {
       throw new Error(
         `This was before ${showDate(bill.firstDue)}, which is paid apart. Choose ${monthsOrFewer(most)}.`,

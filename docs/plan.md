@@ -1,37 +1,17 @@
 # Plan
 
-What is next, and the decisions in force. `docs/direction.md` says what Clover is for. How each thing
+What is planned, and the decisions in force. `docs/direction.md` says what Clover is for. How each thing
 works is in the code and its tests.
 
-## Next: the first release, by 31 December 2026
+## Next
 
-- [ ] The enhancements the user still wants, one at a time. To be listed here once agreed
-- [ ] The user tries the app on the phone, with offline use and Add to home screen
-- [ ] Settle how a release works (see "Open questions")
-- [ ] No more features, then one full `qa` on the finished app, and publish. Ask first
-
-**After it:** split `src/domain/recurring.ts`, which grew long. Nothing the user sees.
-
-**Later:** automatic sync, reminders, weekly payments, loan instalments, foreign currencies, undo for a
-deletion, and keeping a half-typed form over a reload.
-
-**To revisit:** paying part of a bill that is not missed yet still counts all of it as paid.
-
-## Open questions
-
-- **How a release works.** Proposed: the user says "release it" and approves the version and the notes,
-  then the tag is pushed. The notes say in plain English what is different, on GitHub's Releases page.
-  Only what was tried in a dev app goes out.
-- **Reminders.** Clover only helps when it is opened. In January, see whether that is often enough.
-- **A simpler set-aside rule.** The present one keeps what each past month asked, which made it hard to
-  get right. If it breaks again, consider using only today's price, and letting the target show what a
-  new price leaves short.
+Nothing is planned.
 
 ## Decisions
 
 ### What Clover does
 
-- Only recurring payments.
+- Only recurring payments, since they are easy to forget and hard to work out.
 - It never tracks where the money is kept: no account and no balance, which the user did not want to
   keep up to date by hand.
 - Only what has happened is recorded, so a date after today is refused.
@@ -43,7 +23,7 @@ deletion, and keeping a half-typed form over a reload.
 - From top to bottom: what to set aside this month, what was missed, what is coming. So the main figure
   never moves, and everything to pay is together.
 - The green card shows what each bill asks this month, so that the bills add up to the figure. The target
-  under it includes this month. Percentages were tried and dropped.
+  under it includes this month. It shows amounts and no percentages, which do not say what to put away.
 - A bill that was missed several times has one row, with what is left of all of it.
 - Rows say only what is true now. What was just done is said at the top for a moment, in one way everywhere.
 - A missed amount is what is left to pay, never "per month" or "per year", which is for a price.
@@ -55,8 +35,8 @@ deletion, and keeping a half-typed form over a reload.
 - It opens on the full price as billed, with the buffer of each bill that has one. A quiet menu beside the
   heading shows every amount per month or per year instead, and can leave the buffer out. The percentage
   shows beside each amount that includes it, and the menu says "+ buffer". Both choices stay until the app is
-  opened again, and neither changes anything else on the page. A wide switch, and a toggle of its own for
-  the buffer, drew too much attention.
+  opened again, and neither changes anything else on the page. A wide switch, or a toggle of its own
+  for the buffer, would draw too much attention.
 - What a bill asks this month is on the green card and in the bill, not on its row.
 - A tap on a bill opens it on Edit, or on Pay when it is missed, and a swipe to the left on Pay. Both are tabs of one sheet, and Save is
   for the tab in sight. A green bar marks what to pay now, missed or due this month, and hints at the swipe.
@@ -69,8 +49,12 @@ deletion, and keeping a half-typed form over a reload.
   when it was added. One added late asks more a month, never less than it needs.
 - Paying never changes what this month asks, also when it is late. Paying ahead pauses saving, unless
   the user chooses to save for the next one like it.
-- A new price never changes what past months asked. The rest is spread over the months left, so that the
-  months add up to the price. Fixing a mistake corrects the past months too.
+- A new price, another due date or another how often never changes what past months asked. The rest is
+  spread over the months left to save in, which are never more than one period, so that the months add up to
+  the price. Moved into this month, none is left, and it counts only in the target. Fixing a mistake corrects the past months too.
+- What was paid before the next due date moved is due again when that payment is deleted.
+- What past months asked is stored when a due date, how often or an end changes, and never worked out again
+  from the bill as it is after. While a bill is ended, its months ask nothing.
 - Moving only the next due date keeps a price already set for later ones. Moved as late as those, the next
   one costs that price too.
 - A price set by a payment is read from that payment, so correcting or deleting it corrects the price.
@@ -107,6 +91,12 @@ deletion, and keeping a half-typed form over a reload.
   from connecting anywhere else.
 - One Worker and one token serve the real app and the dev apps, to keep it simple. The token could replace
   the real app, so revisit this before anyone else may push.
+- Only the user changes the repository. Others can open issues, and pull requests are off.
+- Merging into `main` is the release, always as one squashed commit. GitHub enforces that its checks passed,
+  and the squash is up to the agent. There are no
+  tags, version numbers or notes to keep. The user has tried the change in its dev app by then. The service
+  worker's version is the only one, made from the built files. Consider tags if others start to use Clover,
+  or changes need collecting before they go out.
 - The address is the free `workers.dev` one. Entries belong to the address, so moving means exporting a
   backup and importing it there.
 - Each feature branch is a dev app at an address that stays the same, so that it is installed once.
@@ -125,7 +115,24 @@ deletion, and keeping a half-typed form over a reload.
 - The second of two quick taps on a bill lands in a field of the sheet that opens, and changes nothing.
 - In dark, the chosen half of a switch, such as Pay and Edit, stands out less than in light.
 - Typing something and undoing it still asks before leaving it.
+- A payment date years back is saved without a question, so a mistyped year goes unnoticed.
+- The bills behind "3 others" on the green card cannot be opened from there.
+- Adding a bill that is already there gives no hint.
+- A payment deleted after a new price was set for the next one: moving that due date as late as the next one
+  takes the new price, though the form showed the old one.
+- A payment corrected to cover more months than there are until a due date that moved: the message can name a
+  number of months that "Pays for" does not offer.
 - Correcting or deleting a payment that set the price also changes what months after it cost, so one cleared
   since can be owed in part again.
 - A yearly bill overdue by months shows "Due 10 Jun" both under Missed and under Coming up, with no year.
 - Why a payment was not saved stands below the payment history, far from the field, and stays until the next Save.
+- Rare edits that leave a wrong or unexplained figure, none of which asks for less than the price:
+  - "Fix a mistake" on how often a bill comes, after its due date was moved in an earlier period, does not
+    correct the past months, so the months left ask more.
+  - A price fixed and a date moved in one save, and then the payment before it deleted: Edit and the Bills
+    page show different prices.
+  - The same kind of save moves the date past the end of the bill, and the end is cleared later: the whole
+    price is asked again.
+  - A bill that ended and goes on after the due date it skipped asks for the whole price again.
+- After the next due date moved and the payment before it was deleted, choosing the moved date again in Edit
+  is refused as already paid.

@@ -9,7 +9,8 @@ export class CloverDatabase extends Dexie {
 
   constructor(name = 'clover') {
     super(name)
-    // Can change freely until real data is in use. After that, see the data rules in AGENTS.md.
+    // Phones hold data in this version, so never edit it. A change adds a version below it, with an
+    // upgrade. See the data rules in AGENTS.md.
     this.version(1).stores({
       recurring: 'id',
       payments: 'id, date',

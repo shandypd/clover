@@ -371,13 +371,13 @@ export function withNext(
 /**
  * The bill with what is coming apart from what was due before, so that editing one leaves the other.
  * What was paid of that stays too, since deleting the payment makes it due again. Nothing changes when
- * nothing was missed, unless the bill starts again after it had ended.
+ * nothing was missed, unless the next due date or how often changes, or the bill starts again after it had ended.
  */
 function withMissedApart(
   bill: Recurring,
   payments: readonly Payment[],
   today: string,
-  restarts: boolean,
+  { changesWhen, restarts }: { readonly changesWhen: boolean; readonly restarts: boolean },
 ): Recurring {
   const { firstDue, endDate } = bill
   const next = nextComing(bill, payments, today)
@@ -386,6 +386,8 @@ function withMissedApart(
   const onDay = (day: number) => Number(next.slice(8)) < day && { dayOfMonth: day }
   const paidAhead = bill.missed?.find((one) => one.due === next)
   if (paidAhead) {
+    // With only another price, the date it moved to stays.
+    if (!changesWhen && !restarts) return bill
     // It is what is coming again, on the day of the month it had then.
     const days = (bill.missed ?? [])
       .filter((one) => one.firstDue === paidAhead.firstDue)
@@ -413,7 +415,8 @@ function withMissedApart(
   const topUps = new Set(payments.filter(isTopUp).map(({ id }) => id))
   const toppedUp = covering.some((paid) => topUps.has(paid.id) && paid.due >= firstDue)
   const isUnpaid = (one: Kept) => !covering.some((paid) => paysFor(paid, one.due, firstDue))
-  if (!toppedUp && !before.some(isUnpaid) && !restarts) return bill
+  const movesPaid = changesWhen && before.length > 0
+  if (!toppedUp && !before.some(isUnpaid) && !movesPaid && !restarts) return bill
   const missed = [...(bill.missed ?? []).filter((one) => wasDue(one.due)), ...before]
   return {
     ...bill,
@@ -449,6 +452,30 @@ function withMissedPrices(
   return { ...edited, missed }
 }
 
+/** What the months before this one asked for a due date. One after the end asked nothing since that was set. */
+function askedSoFar(bill: Recurring, payments: readonly Payment[], due: string, today: string) {
+  const month = periodRange(periodOf(today)).first
+  // Without a buffer, as that counts as if it had always been as it is now.
+  const plain = { recurring: [{ ...bill, buffer: 0 }], payments: [...payments], settings: [] }
+  const saving = setAside(plain, today).dues.find((one) => one.due === due)?.saving
+  const kept = bill.askedBefore?.due === due ? bill.askedBefore.amount : money(0)
+  return { due, month, amount: saving?.askedBefore ?? kept }
+}
+
+/** The bill with another end. One that stops saving for what is coming keeps what was asked for it. */
+export function withEnd(
+  bill: Recurring,
+  payments: readonly Payment[],
+  endDate: string | null,
+  today: string,
+): Recurring {
+  const due = nextComing(bill, payments, today)
+  const isOver = (end: string | null) => end !== null && due > end
+  const ended = { ...bill, endDate }
+  if (!isOver(endDate) || isOver(bill.endDate)) return ended
+  return { ...ended, askedBefore: askedSoFar(bill, payments, due, today) }
+}
+
 /**
  * An edit of what is coming: its next due date, its price and how often it comes. What was missed was
  * due already, so it keeps its dates. With `restarts`, the bill had ended, and goes on from `next` with
@@ -466,9 +493,13 @@ export function withComing(
   const due = nextComing(bill, payments, today)
   const same = sameTerms(termsAt(bill, payments, due), terms)
   if (next === due && same && !restarts) return bill
-  const apart = withMissedApart(bill, payments, today, restarts)
+  const changesWhen = next !== due || terms.everyMonths !== termsAt(bill, payments, due).everyMonths
+  const apart = withMissedApart(bill, payments, today, { changesWhen, restarts })
   const edited = withNext(apart, payments, due, next, terms, how, today)
-  return withMissedPrices(edited, apart, payments, same ? null : terms)
+  const priced = withMissedPrices(edited, apart, payments, same ? null : terms)
+  const keepsAsked = how === 'new' || same || restarts || bill.askedBefore !== undefined
+  if (!restarts && !(changesWhen && keepsAsked)) return priced
+  return { ...priced, askedBefore: { ...askedSoFar(bill, payments, due, today), due: next } }
 }
 
 /**
@@ -508,6 +539,8 @@ export interface Saving {
   readonly monthly: Money
   /** What should be saved for it by the end of this month, with its buffer. All of it once due or missed. */
   readonly shouldHave: Money
+  /** What the months before this one asked for it. */
+  readonly askedBefore: Money
 }
 
 /** One due date that needs money: missed, due this month, or the next one to save for. */
@@ -536,27 +569,37 @@ export interface SetAside {
 }
 
 /**
- * What each month of a saving window asks. Each asks what is left of the price over the months left,
- * rounded up, so that the last ones take a little less and they add up to the price. Months that are
- * over keep what they asked, at the price of this due date as it was known then. From this month on
- * they ask for its price now, so that a change is still covered by then. The buffer has no history: it
- * counts in every month as it is now.
+ * What each month asks for a due date, from the one saving may `start` in to the last before it is due,
+ * once the months `before` that asked some of it.
+ * Each asks what is left of the price over the months left, rounded up, so that the last ones take a
+ * little less and they add up to the price. Months that are over keep what they asked: for the price, and how
+ * often, as they were known then. From this month on they ask for what is left of its price
+ * now, so that a change is still covered by then. The buffer has no history: it counts in every month as
+ * it is now.
  */
 function asksOf(
   bill: Recurring,
   payments: readonly Payment[],
   due: Terms & { readonly date: string },
-  window: { readonly from: number; readonly until: number },
+  {
+    start,
+    until,
+    before,
+  }: { readonly start: number; readonly until: number; readonly before: number },
   buffer: number,
   thisMonth: number,
 ): number[] {
   const asks: number[] = []
-  let asked = 0
-  for (let month = window.from; month <= window.until; month++) {
-    const terms = month < thisMonth ? termsAt(bill, payments, due.date, month) : due
-    // A price of another period, as after a bill went from yearly to monthly, for the same period.
-    const { amount: whole } = withBuffer(costOf(terms, due.everyMonths), buffer)
-    const ask = Math.max(0, Math.ceil((whole - asked) / (window.until - month + 1)))
+  let asked = before
+  for (let month = start; month <= until; month++) {
+    const isOver = month < thisMonth
+    const terms = isOver ? termsAt(bill, payments, due.date, month) : due
+    const dueMonth = monthOf(due.date)
+    const from = Math.max(start, dueMonth - terms.everyMonths)
+    const last = Math.max(from, dueMonth - 1)
+    const { amount: whole } = withBuffer(terms.amount, buffer)
+    const saves = from <= month && month <= last
+    const ask = saves ? Math.max(0, Math.ceil((whole - asked) / (last - month + 1))) : 0
     asks.push(ask)
     asked += ask
   }
@@ -564,35 +607,54 @@ function asksOf(
 }
 
 /**
- * How to save for one due date, of which `left` is still to pay. `start` is the month saving may start in, from
+ * How to save for one due date, of which `left` is still to pay. `startsIn` is the month saving may start in, from
  * `savesFrom`, or that of the due before.
  */
 function savingFor(
   bill: Recurring,
   payments: readonly Payment[],
   { due, left, ...terms }: Terms & { readonly due: string; readonly left: Money },
-  start: number,
+  startsIn: number,
   buffer: number,
   today: string,
 ): Saving {
+  const kept = bill.askedBefore?.due === due ? bill.askedBefore : null
+  const start = kept ? monthOf(kept.month) : startsIn
+  const before = kept ? withBuffer(kept.amount, buffer).amount : 0
   const from = Math.max(start, monthOf(due) - terms.everyMonths)
   const until = Math.max(from, monthOf(due) - 1)
   const month = monthOf(today)
-  const asks = asksOf(bill, payments, { ...terms, date: due }, { from, until }, buffer, month)
+  const asks = asksOf(
+    bill,
+    payments,
+    { ...terms, date: due },
+    { start, until, before },
+    buffer,
+    month,
+  )
   const whole = withBuffer(terms.amount, buffer)
+  const over = sumOf(asks.slice(0, Math.max(0, month - start)), (ask) => ask)
+  const askedBefore = money(before + over)
   const window = { from: periodRange(monthAt(from)).first, until: periodRange(monthAt(until)).last }
   // Due this month or missed: needed in full now, and nothing more is set aside for it. A buffer is for
   // what may still go up, and what was missed has happened.
   if (monthOf(due) <= month || due < today) {
     const share = money(asks.at(-1) ?? 0)
-    return { ...window, share, monthly: money(0), shouldHave: due < today ? left : whole }
+    return {
+      ...window,
+      share,
+      monthly: money(0),
+      shouldHave: due < today ? left : whole,
+      askedBefore,
+    }
   }
   const saving = from <= month
-  const share = money(asks[saving ? month - from : 0] ?? 0)
-  const asked = sumOf(asks.slice(0, Math.max(0, month - from + 1)), (ask) => ask)
+  const share = money(asks[(saving ? month : from) - start] ?? 0)
+  const asked = before + sumOf(asks.slice(0, Math.max(0, month - start + 1)), (ask) => ask)
   return {
     ...window,
     share,
+    askedBefore,
     monthly: saving ? share : money(0),
     // A price lowered since may need less than the months before it asked.
     shouldHave: money(Math.min(whole.amount, asked)),

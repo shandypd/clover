@@ -36,13 +36,12 @@ name, icon colour and data, apart from the real app. Keep branch names short, as
 Cloudflare serves the built files (`wrangler.jsonc`), with headers that stop the app from connecting
 anywhere else (`public/_headers`). It never sees your entries, which stay in the phone's browser.
 
-Pushing to `main` puts nothing online. A version tag does, after `pnpm check` passes:
-
-    git tag -s v1.0.0 -m "First release"
-    git push origin v1.0.0
+Merging into `main` updates the real app, after `pnpm check` passes on GitHub. There are no version
+numbers or tags: the build gives the service worker a version made from the files themselves, so a change
+that leaves the app the same, such as to a document, does not reach the phone.
 
 The phone fetches a new version when the app is opened online, and shows it the next time it opens.
-If a release is bad, fix it and tag a new version. Do not go back to an older one once the database
+If a release is bad, fix it in a new change. Do not go back to an older one once the database
 has changed, because it cannot read newer data.
 
 If Cloudflare is ever down or gone, the app on the phone still opens, and still exports a backup. The
@@ -65,6 +64,10 @@ One Cloudflare Worker holds the real app and the dev apps.
 The token can also replace the real app, so only people you trust should be able to push here.
 
 See `AGENTS.md` for the rules and `docs/plan.md` for what comes next.
+
+## Questions and problems
+
+Open an issue. Clover has one maintainer, and takes no pull requests.
 
 ## Licence
 

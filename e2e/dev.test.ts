@@ -1,17 +1,9 @@
-import {
-  cpSync,
-  mkdtempSync,
-  readFileSync,
-  readdirSync,
-  renameSync,
-  rmSync,
-  writeFileSync,
-} from 'node:fs'
-import { tmpdir } from 'node:os'
+import { readFileSync, readdirSync } from 'node:fs'
 import { basename, join } from 'node:path'
 import { afterAll, afterEach, beforeAll, describe, expect, it } from 'vitest'
 import { appName } from '../dev-app/identity.ts'
 import { openBrowser, type Browser, type Phone } from './browser.ts'
+import { scriptShown, seeScript, serveChangingApp, type ChangingHost } from './newVersion.ts'
 import { serveApp, type Host } from './serve.ts'
 
 /** The dev app of a feature branch, and that nothing of it reaches the real one. */
@@ -138,38 +130,12 @@ describe('erase everything', () => {
 })
 
 describe('update now', () => {
-  let folder: string
-  let host: Host
+  let host: ChangingHost
 
   beforeAll(async () => {
-    folder = mkdtempSync(join(tmpdir(), 'clover-dev-'))
-    cpSync(join(ROOT, 'dist-dev'), folder, { recursive: true })
-    host = await serveApp(folder)
+    host = await serveChangingApp('dist-dev')
   })
-  afterAll(async () => {
-    await host?.close()
-    rmSync(folder, { recursive: true, force: true })
-  })
-
-  const scriptShown = (phone: Phone) =>
-    phone.read<string>(`document.querySelector('script[type=module]').src`)
-
-  /** Waits for the page to run this script. Reading fails for a moment while it reloads. */
-  const seeScript = (phone: Phone, name: string) =>
-    expect.poll(() => scriptShown(phone).catch(() => ''), { timeout: 5_000 }).toContain(name)
-
-  /** Puts another version online: the same app, with its scripts under other names. */
-  function publish(version: string) {
-    const assets = join(folder, 'assets')
-    const scripts = readdirSync(assets).filter((name) => name.endsWith('.js'))
-    const pages = [join(folder, 'index.html'), join(folder, 'sw.js')]
-    for (const path of [...pages, ...scripts.map((name) => join(assets, name))]) {
-      let text = readFileSync(path, 'utf8')
-      for (const name of scripts) text = text.replaceAll(name, `${version}-${name}`)
-      writeFileSync(path, text.replace(/const VERSION = '[^']+'/, `const VERSION = '${version}'`))
-    }
-    for (const name of scripts) renameSync(join(assets, name), join(assets, `${version}-${name}`))
-  }
+  afterAll(() => host?.close())
 
   it('shows a new version at once, and says when there is none or no connection', async () => {
     const phone = await open(host.url)
@@ -178,12 +144,12 @@ describe('update now', () => {
     await phone.tap('Update now')
     await phone.see('This is the newest version.')
 
-    publish('second')
+    host.publish('second')
     await phone.tap('Update now')
     await seeScript(phone, 'second')
 
     // The browser fetches this one by itself, and the page still shows the one before.
-    publish('third')
+    host.publish('third')
     await phone.read(`navigator.serviceWorker.getRegistration().then((found) => found.update())
       .then(() => new Promise((done) => setTimeout(done, 1000)))`)
     expect(await scriptShown(phone)).toContain('/second-')

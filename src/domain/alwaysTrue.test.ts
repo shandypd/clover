@@ -9,6 +9,7 @@ import { monthAt, monthOf, periodOf, periodRange } from './period.ts'
 import type { Payment, RecordSet, Recurring } from './records.ts'
 import {
   biggestAsks,
+  lastPayment,
   nextComing,
   nextDue,
   perMonth,
@@ -17,6 +18,7 @@ import {
   type Due,
   duesCovered,
   withComing,
+  withEnd,
   withNext,
   withTerms,
 } from './recurring.ts'
@@ -494,6 +496,70 @@ describe('any history', () => {
             expect(share(edited, month)).toEqual(share(before, month))
           }
         }
+      }
+    }),
+  )
+
+  it('asks the whole price by the month before it is due, however the bill was changed', () => {
+    for (let seed = 1; seed <= HISTORIES; seed++) {
+      const random = randomFrom(seed)
+      const dayOf = (month: number) =>
+        `${2027 + Math.floor(month / 12)}-${String((month % 12) + 1).padStart(2, '0')}-15`
+      const anyTerms = () => ({
+        amount: money(1 + random(5_000_000)),
+        everyMonths: [1, 2, 6, 12][random(4)] ?? 1,
+      })
+      let dueMonth = 2 + random(11)
+      const isPaid = random(2) === 0
+      const firstDue = dayOf(isPaid ? 0 : dueMonth)
+      let one = bill('one', { startDate: dayOf(0), firstDue, ...anyTerms() })
+      // The payment sets a price of its own, which the one saved for costs too.
+      const price = { months: dueMonth, setsPrice: true, everyMonths: 12 }
+      const paid = { billId: 'one', date: firstDue, due: firstDue, ...price }
+      const payments = isPaid ? [payment('p', { ...paid, amount: anyTerms().amount })] : []
+      let asked = 0
+      let askedBefore = 0
+      let ended = false
+      for (let month = 0; month < dueMonth; month++) {
+        for (let edits = Math.max(0, random(4) - 1); edits > 0; edits--) {
+          const today = dayOf(month)
+          const terms = random(2) ? anyTerms() : termsAt(one, payments, dayOf(dueMonth))
+          if (random(2)) dueMonth = month + 1 + random(12)
+          one = withComing(one, payments, dayOf(dueMonth), terms, 'new', today, ended)
+          // Ended now and then, and always going on again by the month before it is due.
+          ended = month + 1 < dueMonth && random(4) === 0
+          one = withEnd(one, payments, ended ? today : null, today)
+          askedBefore = asked
+        }
+        if (ended && month + 1 === dueMonth) {
+          const terms = termsAt(one, payments, dayOf(dueMonth))
+          const again = withComing(one, payments, dayOf(dueMonth), terms, 'new', dayOf(month), true)
+          one = withEnd(again, payments, null, dayOf(month))
+          askedBefore = asked
+        }
+        const all = { recurring: [one], payments, settings: [] }
+        asked += setAside(all, dayOf(month)).monthly.amount
+      }
+      const whole = termsAt(one, payments, dayOf(dueMonth)).amount.amount
+      // Months that are over may have asked more than a price lowered since.
+      expect(asked, `History ${seed}`).toBe(Math.max(whole, askedBefore))
+    }
+  })
+
+  it(
+    'shows a due date as unpaid again when its payment goes, also after the next one moved',
+    inEvery((all, random) => {
+      for (const one of all.recurring.filter(({ deletedAt }) => deletedAt === null)) {
+        const going = { ...one, endDate: null }
+        const newest = lastPayment(going, all.payments)
+        if (!newest) continue
+        const coming = nextComing(going, all.payments, TODAY)
+        const next = `2027-${10 + random(3)}-15`
+        const terms = termsAt(going, all.payments, coming)
+        const moved = withComing(going, all.payments, next, terms, 'new', TODAY)
+        const without = all.payments.filter(({ id }) => id !== newest.id)
+        const { dues } = setAside({ ...all, recurring: [moved], payments: without }, TODAY)
+        expect(dues.map(({ due }) => due)).toContain(newest.due)
       }
     }),
   )

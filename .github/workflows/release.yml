@@ -1,14 +1,14 @@
-# Puts the app online when a version tag such as v1.0.0 is pushed. Nothing else does.
+# Puts the real app online whenever main changes, once every check passes. Nothing else does.
 name: Release
 
 on:
   push:
-    tags: ['v*']
+    branches: [main]
 
 permissions:
   contents: read
 
-# One release at a time, and never half of one.
+# One release at a time, and never half of one. Newer ones wait, and only the newest of those runs.
 concurrency:
   group: release
   cancel-in-progress: false
@@ -20,10 +20,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
           persist-credentials: false
-      - name: Only release what is on main
-        run: git merge-base --is-ancestor "$GITHUB_SHA" origin/main
       - uses: jdx/mise-action@409a78585f16b1cb5a75497118d8054c35839b01 # v5.6.2
       - run: pnpm install --frozen-lockfile
       # Also builds the app into dist/.

@@ -15,6 +15,7 @@ import {
   nextComing,
   termsAt,
   withComing,
+  withEnd,
   type Due,
 } from '../domain/recurring.ts'
 import { paidUntilText } from '../domain/rules.ts'
@@ -103,8 +104,10 @@ export function RecurringForm(props: {
         // It had ended, and goes on again from what the form says is next.
         const restarts =
           bill.endDate !== null && bill.endDate < due && (endDate === null || endDate >= due)
-        const edited = withComing(bill, props.payments, next, terms, how, today, restarts)
+        const changed = withComing(bill, props.payments, next, terms, how, today, restarts)
+        const edited = withEnd(changed, props.payments, endDate, today)
         const { startDate, firstDue, changes, missed: missedBefore, dayOfMonth } = edited
+        const { askedBefore } = edited
         draft = {
           ...fields,
           startDate,
@@ -112,6 +115,7 @@ export function RecurringForm(props: {
           amount: edited.amount,
           everyMonths: edited.everyMonths,
           changes,
+          ...(askedBefore && { askedBefore }),
           ...(missedBefore && { missed: missedBefore }),
           ...(dayOfMonth && { dayOfMonth }),
           buffer: readBuffer(form),

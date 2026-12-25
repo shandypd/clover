@@ -39,7 +39,7 @@ or finish. These come up most, so they win when a screen cannot serve everything
   shorten them, such as 1.2M. Anything to act on is exact.
 - Say what a figure means in words beside it: "Set aside this month", not a bare number.
 - Plenty of space, short lists, and the long ones folded behind "Show all".
-- Never alarming without cause. Being before payday is not "Overspent".
+- Never alarming without cause. A bill that is due soon is not a problem.
 
 ## Forms
 
@@ -65,12 +65,12 @@ or finish. These come up most, so they win when a screen cannot serve everything
 - **Type:** the phone's own font. Four sizes: 14px for
   details, 16 for what is read or typed, 24 for titles, 32 for the one main figure. An amount gets
   smaller before it breaks.
-- **Icons:** one simple line style, beside a word unless the meaning is obvious, such as search.
+- **Icons:** one simple line style, beside a word unless the meaning is obvious, such as the gear.
 - **Light and dark** are equals. Design and check both.
 
 ## Motion
 
-- Only to explain: where a sheet came from, which way the months went, that a tap was felt.
+- Only to explain: where a sheet came from, or that a tap was felt.
 - Quick and soft: under half a second, and nothing waits for it. No bouncing, confetti, counting
   numbers or looping.
 - None when the phone asks for less.

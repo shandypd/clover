@@ -100,6 +100,13 @@ export const recurringSchema = z
         }),
       )
       .optional(),
+    /**
+     * What the months before `month` asked for one due date, without a buffer. Kept when its date, how
+     * often it comes or its end changes, since what they asked cannot be worked out from the bill after.
+     */
+    askedBefore: z
+      .strictObject({ due: day('Due date'), month: day('The month'), amount: sumSchema })
+      .optional(),
     /** Nothing is due after this day. Null while it goes on. */
     endDate: day('Ends on').nullable(),
     /** Its own buffer, where 0 is none. Null follows the default one in the settings. */

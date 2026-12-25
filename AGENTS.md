@@ -5,7 +5,7 @@ coming, and what to set aside each month.
 
 - `docs/direction.md`: what it is for and what comes first. Read it before any work.
 - `docs/design.md`: how it should look, feel and behave. Read it before touching a screen.
-- `docs/plan.md`: what is next, and the decisions in force. Read it before planning a feature.
+- `docs/plan.md`: what is planned, and the decisions in force. Read it before planning a feature.
 
 Each fact lives in one place: a lasting rule here, a product decision in `docs/plan.md`, and how
 something works in the code and its tests. An edit replaces the old text instead of adding to it, with
@@ -29,7 +29,7 @@ below. The next feature gets a new chat. Before a chat ends, what is left goes i
    | Any                                   | `pnpm check`, and a look at each changed screen at 360px, in light and dark |
    | Sums, stored data, backup or merging  | Also one `/code-review` at `medium`                                         |
    | A form that saves a payment or a bill | Also one `qa`. If it changes sums too, run both side by side                |
-   | A release                             | One full `qa`, and the user's own try on the phone                          |
+   | Many of these at once                 | The `qa` is of the whole app                                                |
 
 4. **Report in a few lines:** what is different for the user, what the checks found or did not cover, and
    what needs a decision.
@@ -52,7 +52,7 @@ below. The next feature gets a new chat. Before a chat ends, what is left goes i
 - One way to do each thing. Look for what exists before adding, and share code once it is needed
   twice for the same reason, not before.
 - Delete what is unused: code, styles, options and packages.
-- Keep a change to one purpose. Tidying goes in its own commit and changes nothing the user sees.
+- Keep a change to one purpose. Tidying is a change of its own, with nothing the user sees.
 
 ## Product rules
 
@@ -70,10 +70,8 @@ below. The next feature gets a new chat. Before a chat ends, what is left goes i
   marks the record, so that merging between devices carries deletions over.
 - Entries are put in order of time only by `src/domain/order.ts`. An edit never changes `createdAt`.
 - Validate everything read from a form or a backup file with Zod before storing it.
-- **Before the first version tag,** no real data exists, so stored formats may change freely. Tell the user
-  to clear the app's site data after such a change.
-- **From the first version tag on,** all data is real. A change to a record, the database or the backup
-  needs a new version and an upgrade, with a test that data from every released version still opens.
+- All data is real, and `main` is what the phone runs. A change to a record, the database or the backup
+  needs a new version and an upgrade, with a test that data from every earlier version still opens.
 
 ## Where things belong
 
@@ -116,9 +114,13 @@ below. The next feature gets a new chat. Before a chat ends, what is left goes i
   same time each get their own folder (`git worktree`). Pushing one puts it online as a dev app (see
   `README.md`), so push once its checks are done, without asking. Look at the checks on GitHub before
   saying that it is done, then wait for the user's review.
-- Only when the user asks to merge: rebase onto `origin/main`, run `pnpm check`, squash into one commit on
-  `main`, push, and delete the branch here and on GitHub, which takes its dev app offline.
-- No merge commits. Sign every commit (`git commit-tree` needs `-S`), also after rewriting history.
-- A version tag puts the real app online. Never push a tag or run `wrangler deploy` unless the user asks.
-  Ask before pushing or publishing anything else than a feature branch.
+- Merging is releasing: a change of `main` updates the real app once the checks pass on GitHub. So merge
+  only when the user has tried the change and asks for it.
+- Then the agent does the rest. There are no pull requests. Rebase onto `origin/main`, squash the branch into
+  one commit whose message says what changed for the user, and push it to the branch with
+  `--force-with-lease`. Once `check` passes on GitHub, push that same commit to `main`: GitHub refuses one
+  that has not passed. Then delete the branch, there and here, which takes its dev app offline.
+- Sign every commit (`git commit-tree` needs `-S`), or GitHub refuses it on `main`.
+- Look at the release on GitHub before saying that it is done. Never run `wrangler deploy` by hand. Ask
+  before pushing or publishing anything else than a feature branch.
 - Never commit real financial data or backups, including in tests and screenshots.
