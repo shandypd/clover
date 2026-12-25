@@ -2,6 +2,7 @@ import { Trash2 } from 'lucide-react'
 import { useEffect, useEffectEvent, useRef, type MouseEvent, type ReactNode } from 'react'
 import { dragToClose } from './dragToClose.ts'
 import { LeavingContext } from './leaving.ts'
+import { dismissNotice } from './notify.ts'
 
 /** Long enough for the second of two quick taps, and too short to notice. */
 const STRAY_TAP_MS = 350
@@ -37,6 +38,8 @@ export function Modal(props: {
   const pulledDown = useEffectEvent((element: HTMLElement) => askToClose(element, props.onClose))
   useEffect(() => {
     const element = dialog.current
+    // It would lie half over what was said before.
+    dismissNotice()
     element?.showModal()
     // Opening moves the focus to the first button, so it goes to the field to start with after.
     const start = element?.querySelector<HTMLElement>('[data-start]')
@@ -141,6 +144,8 @@ export function DialogActions(props: {
   /** What the button that deletes says. */
   deleteLabel?: string
   onClose?: () => void
+  /** Nothing was filled in, so there is only Done. */
+  nothingToSave?: boolean
   canSave?: boolean
 }) {
   const { onClose } = props
@@ -154,10 +159,10 @@ export function DialogActions(props: {
       )}
       {onClose && (
         <button type="button" onClick={(event) => askToClose(event.currentTarget, onClose)}>
-          Cancel
+          {props.nothingToSave ? 'Done' : 'Cancel'}
         </button>
       )}
-      {props.canSave !== false && (
+      {props.canSave !== false && !props.nothingToSave && (
         <button type="submit" className="primary" disabled={props.busy}>
           Save
         </button>

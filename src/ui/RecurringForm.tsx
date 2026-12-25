@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { db } from '../data/db.ts'
 import {
   addPaidBill,
@@ -8,7 +8,6 @@ import {
 } from '../data/repository.ts'
 import { formatDigits, money, parseRupiah } from '../domain/money.ts'
 import { periodOf } from '../domain/period.ts'
-import { newestFirst } from '../domain/order.ts'
 import type { Payment, Recurring } from '../domain/records.ts'
 import {
   countsFrom,
@@ -19,21 +18,15 @@ import {
   type Due,
 } from '../domain/recurring.ts'
 import { paidUntilText } from '../domain/rules.ts'
-import { isTopUp } from '../domain/topUps.ts'
 import { AmountInput, DateField, Errors, Field, Switch } from './fields.tsx'
 import { DialogActions } from './Modal.tsx'
 import { FormError, amountText, readAmount, readBuffer, text } from './formInput.ts'
-import { dueDay, fitted, missedDay, oftenLabel, periodShort, TARGET, THIS_MONTH } from './format.ts'
-import { useMayLeave } from './leaving.ts'
-import { ListText } from './ListText.tsx'
+import { dueDay, oftenLabel, periodShort, TARGET, THIS_MONTH } from './format.ts'
 import { BufferField } from './recurringFields.tsx'
 import { useSaving } from './useSaving.ts'
 
 const OFTEN: readonly number[] = [1, 2, 3, 6, 12]
 const OTHER = 'other'
-
-/** Payments in sight before Show all. */
-const RECENT = 3
 
 /** Adds or edits a recurring payment. For in a sheet, which names it. */
 export function RecurringForm(props: {
@@ -47,15 +40,15 @@ export function RecurringForm(props: {
   /** The buffer it has without its own. */
   defaultBuffer: number
   today: string
-  /** Opens a payment of it, to correct or delete. */
-  onPayment?: (payment: Payment) => void
+  /** Its payments, for one that has ended and so cannot be paid, which would show them. */
+  history?: ReactNode
   /** Called with the id of what was saved, just before the dialog closes. */
-  onSaved?: (id: string) => void
+  onSaved: (id: string) => void
+  onDeleted?: () => void
   onClose: () => void
 }) {
   const { bill, today, onClose } = props
   const { errors, busy, attempt } = useSaving(onClose)
-  const mayLeave = useMayLeave()
   // What was missed was due already, so only what is coming can move.
   const due = bill && nextComing(bill, props.payments, today)
   const terms = bill && due ? termsAt(bill, props.payments, due) : null
@@ -66,7 +59,6 @@ export function RecurringForm(props: {
   const [otherMonths, setOtherMonths] = useState(listed ? '' : String(terms?.everyMonths))
   const [day, setDay] = useState(due ?? '')
   const [how, setHow] = useState<'new' | 'fix'>('new')
-  const [allPaid, setAllPaid] = useState(false)
   const typed = parseRupiah(amount)
   const everyMonths = Number(often === OTHER ? otherMonths : often)
   const changed =
@@ -139,21 +131,19 @@ export function RecurringForm(props: {
         !bill && lastPaid
           ? await addPaidBill(db, draft, lastPaid)
           : await saveRecurring(db, bill?.id ?? null, draft, bill?.updatedAt)
-      props.onSaved?.(id)
+      props.onSaved(id)
     })
   }
 
   const remove = (id: string, name: string) => () => {
     if (window.confirm(`Delete ${name}? Its payments stay in your backups.`)) {
-      void attempt(() => deleteRecurring(db, id))
+      void attempt(async () => {
+        await deleteRecurring(db, id)
+        props.onDeleted?.()
+      })
     }
   }
   const facts = savingFacts(props.dues, today)
-  const paid = bill
-    ? props.payments
-        .filter(({ billId, deletedAt }) => billId === bill.id && deletedAt === null)
-        .sort(newestFirst)
-    : []
 
   return (
     <form onSubmit={submit} autoComplete="off" aria-labelledby={props.titleId}>
@@ -239,43 +229,7 @@ export function RecurringForm(props: {
         />
       )}
       {bill && <BufferField buffer={bill.buffer} byDefault={props.defaultBuffer} price={typed} />}
-      {paid.length > 0 && (
-        <section>
-          <h3>Paid</h3>
-          <ul className="bills">
-            {(allPaid ? paid : paid.slice(0, RECENT)).map((payment) => (
-              <li key={payment.id}>
-                <button
-                  type="button"
-                  className="row"
-                  onClick={() => {
-                    if (mayLeave()) props.onPayment?.(payment)
-                  }}
-                >
-                  <ListText
-                    name={dueDay(payment.date, today)}
-                    detail={
-                      isTopUp(payment)
-                        ? `Missed since ${missedDay(payment.due, today)}`
-                        : payment.months > 1
-                          ? `${payment.months} months from ${dueDay(payment.due, today)}`
-                          : `Due ${dueDay(payment.due, today)}`
-                    }
-                  />
-                  <span className="amount" style={fitted(formatDigits(payment.amount))}>
-                    {formatDigits(payment.amount)}
-                  </span>
-                </button>
-              </li>
-            ))}
-          </ul>
-          {!allPaid && paid.length > RECENT && (
-            <button type="button" className="chip" onClick={() => setAllPaid(true)}>
-              Show all {paid.length}
-            </button>
-          )}
-        </section>
-      )}
+      {props.history}
       <Errors errors={errors} />
       <DialogActions busy={busy} onDelete={bill && remove(bill.id, bill.name)} onClose={onClose} />
     </form>

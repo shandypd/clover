@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { db } from '../data/db.ts'
 import { deletePayment, savePayment } from '../data/repository.ts'
 import type { Missed } from '../domain/missed.ts'
@@ -7,7 +7,7 @@ import type { Payment } from '../domain/records.ts'
 import { topUpOf } from '../domain/topUps.ts'
 import { AmountInput, DateField, Errors, Field } from './fields.tsx'
 import { FormError, readAmount, text } from './formInput.ts'
-import { missedText } from './format.ts'
+import { missedText, topUpText } from './format.ts'
 import { DialogActions } from './Modal.tsx'
 import { useSaving } from './useSaving.ts'
 
@@ -25,14 +25,19 @@ export function TopUpForm(props: {
   /** The payment to correct. */
   saved?: Payment
   today: string
-  /** Called with the id of a new payment once it is saved, just before the dialog closes. */
-  onPaid?: (id: string) => void
+  /** Back from a payment opened from here. It then starts empty, or a tap on Save to be done would pay. */
+  again?: boolean
+  /** The payments already made, below what to fill in. */
+  history?: ReactNode
+  /** Called with the id of the payment once it is saved, just before the dialog closes. */
+  onSaved: (id: string) => void
+  onDeleted?: () => void
   onClose: () => void
 }) {
   const { missed, saved, today, onClose } = props
   const { errors, busy, attempt } = useSaving(onClose)
   const owed = missed?.owed ?? money(0)
-  const [typed, setTyped] = useState(formatDigits(saved?.amount ?? owed))
+  const [typed, setTyped] = useState(props.again ? '' : formatDigits(saved?.amount ?? owed))
   const [ticked, setTicked] = useState(saved?.waived !== undefined)
   const [day, setDay] = useState(saved?.date ?? today)
   const amount = parseRupiah(typed)
@@ -59,27 +64,35 @@ export function TopUpForm(props: {
           same || !missed
             ? { ...saved, ...typedIn }
             : { ...typedIn, billId, note, ...topUpOf(missed, waived) }
-        await savePayment(db, saved.id, draft, saved.updatedAt)
+        props.onSaved(await savePayment(db, saved.id, draft, saved.updatedAt))
       } else if (missed) {
         const { id: billId, name: note } = missed.bill
         const draft = { ...typedIn, billId, note, ...topUpOf(missed, waived) }
-        props.onPaid?.(await savePayment(db, null, draft))
+        props.onSaved(await savePayment(db, null, draft))
       }
     })
   }
 
   const remove = (id: string, name: string) => () => {
     if (window.confirm(`Delete this payment? What it paid of ${name} is owed again.`)) {
-      void attempt(() => deletePayment(db, id))
+      void attempt(async () => {
+        await deletePayment(db, id)
+        props.onDeleted?.()
+      })
     }
   }
 
   return (
     <>
-      {missed && (
-        <p className="quiet">
-          {missedText(missed.dues.length, missed.dues[0]?.due ?? today, today)}
-        </p>
+      {saved ? (
+        // As in the list it was opened from.
+        <p className="quiet">{topUpText(saved)}</p>
+      ) : (
+        missed && (
+          <p className="quiet">
+            {missedText(missed.dues.length, missed.dues[0]?.due ?? today, today)}
+          </p>
+        )
       )}
       <form onSubmit={submit} autoComplete="off" aria-labelledby={props.titleId}>
         <dl className="facts">
@@ -109,9 +122,11 @@ export function TopUpForm(props: {
           </label>
         )}
         <DateField label="Date" name="date" required happened value={day} onChange={setDay} />
+        {props.history}
         <Errors errors={errors} />
         <DialogActions
           busy={busy}
+          nothingToSave={props.again === true && typed === ''}
           onDelete={saved ? remove(saved.id, saved.note) : null}
           onClose={onClose}
         />

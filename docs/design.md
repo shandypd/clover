@@ -25,7 +25,9 @@ or finish. These come up most, so they win when a screen cannot serve everything
 - Main actions sit in the lower half, where the thumb is, and never cover a figure.
 - Fields and main buttons are 48px high, and anything else to tap at least 44px.
 - What was just saved is in sight, without scrolling.
-- Nothing competes for attention: no banners, badges, tips or pop-ups, unless data is at risk.
+- Nothing competes for attention: no banners, badges, tips or pop-ups, unless data is at risk. The one
+  exception is a short message at the top that confirms what the user just did, then goes by itself. It is
+  never a tip or a reminder, and what needs an answer or a correction stays on the page.
 - Rank everything on a screen: first, second and the rest. Only one thing is first. Seen blurred or very
   small, the screen must still show that order.
 - When adding something, look for something to remove.
@@ -60,7 +62,7 @@ or finish. These come up most, so they win when a screen cannot serve everything
 - **Contrast:** measure it, in light and dark. Text has at least 4.5:1 against what is behind it, and bars
   and icons 3:1. Colours to tell apart also differ in lightness, for someone colour-blind.
 - **Shape:** rounded cards and buttons, thin lines, hardly any shadow.
-- **Type:** the phone's own font. Five sizes: 12px for small labels, 14 for
+- **Type:** the phone's own font. Four sizes: 14px for
   details, 16 for what is read or typed, 24 for titles, 32 for the one main figure. An amount gets
   smaller before it breaks.
 - **Icons:** one simple line style, beside a word unless the meaning is obvious, such as search.

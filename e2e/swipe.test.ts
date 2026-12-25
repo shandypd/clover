@@ -34,7 +34,7 @@ it('a swipe to the left opens Pay, and nothing is paid until Save', async () => 
   await phone.swipe('Due 22 Dec', { x: -140 })
   await phone.tap('Save')
   await phone.closed()
-  await phone.see('Rent\nPaid. Next due 22 Jan')
+  await phone.see('Rent\nDue 22 Jan')
 })
 
 it('a bill for later can be swiped too, to pay it early', async () => {

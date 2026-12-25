@@ -63,7 +63,8 @@ it('a hasty thumb: a second tap on Save does nothing more', async () => {
   await phone.pick('Next due', '2027-01-15')
   await phone.tapTwice('Save', 150)
   expect(await phone.isOpen()).toBe(false)
-  await phone.see('Rent')
+  await phone.seeNotice('Rent added')
+  await phone.tapNotice()
   expect((await phone.text()).match(/Rent/g)).toHaveLength(1)
 })
 

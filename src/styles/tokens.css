@@ -27,8 +27,7 @@
   --share-2: light-dark(oklch(0.75 0.115 235), oklch(0.72 0.11 235));
   --share-3: light-dark(oklch(0.87 0.07 310), oklch(0.83 0.075 310));
   --share-rest: light-dark(oklch(0.745 0.03 165), oklch(0.69 0.03 165));
-  /* The five sizes of text: labels, details, what is read or typed, titles, main figure. */
-  --text-label: 0.75rem;
+  /* The four sizes of text: details, what is read or typed, titles, main figure. */
   --text-detail: 0.875rem;
   --text-body: 1rem;
   --text-title: 1.5rem;

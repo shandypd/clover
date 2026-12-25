@@ -18,7 +18,7 @@ export function BillRow(props: {
   buffer?: number
   /** The widest figure among those with a buffer, so that their percentages line up. */
   widest?: string
-  /** Below the figure: the time it is for, or how many payments. */
+  /** Below the figure: the time it is for, or that it is left to pay. */
   period?: string
   /** Missed, or due this month. */
   payNow: boolean

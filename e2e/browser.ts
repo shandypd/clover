@@ -283,6 +283,29 @@ export class Phone {
       `(() => { const at = document.activeElement; return at.labels?.[0]?.querySelector('span')?.innerText ?? at.getAttribute('aria-label') ?? at.tagName })()`,
     )
 
+  /** The message of what was just done, or nothing. */
+  notice = () =>
+    this.read<string>(
+      `(document.querySelector('.toast:popover-open')?.innerText ?? '').replaceAll('\\u00a0', ' ')`,
+    )
+
+  /** Waits for the message of what was just done, which may lie over an open dialog. */
+  async seeNotice(wanted: string): Promise<void> {
+    const end = Date.now() + WAIT_MS
+    while ((await this.notice()) !== wanted) {
+      if (Date.now() > end) throw new Error(`Said "${await this.notice()}", not "${wanted}"`)
+      await pause(50)
+    }
+  }
+
+  /** Taps where the message is, also when an open dialog is what takes the tap. */
+  async tapNotice(): Promise<void> {
+    const box = await this.#page.locator('.toast').boundingBox()
+    if (!box) throw new Error('There is no message to tap')
+    await this.#page.touchscreen.tap(box.x + box.width / 2, box.y + box.height / 2)
+    await pause(100)
+  }
+
   /** Waits for text to show. */
   async see(text: string): Promise<void> {
     await this.#page

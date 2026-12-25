@@ -98,7 +98,17 @@ export async function internetPaid(phone: Phone, amount: string) {
   await phone.tap('Save')
   await phone.closed()
   await phone.tap('Internet')
+  await phone.tap('Pay')
   await phone.tap('19 Dec Due 19 Dec')
   // Taps are ignored for a moment after the bill's sheet closes, as they may be a second one.
   await phone.settled()
+}
+
+/** Saves or deletes a payment opened from its bill, then closes the bill it goes back to. */
+export async function finish(phone: Phone, button: 'Save' | 'Delete') {
+  await phone.tap(button)
+  await phone.see('Edit')
+  await phone.settled()
+  await phone.back()
+  await phone.closed()
 }

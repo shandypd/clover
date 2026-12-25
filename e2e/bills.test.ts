@@ -1,5 +1,13 @@
 import { expect, it } from 'vitest'
-import { addBill, internetPaid, newPhone, openPay, payBill, showAmounts } from './moments.ts'
+import {
+  addBill,
+  finish,
+  internetPaid,
+  newPhone,
+  openPay,
+  payBill,
+  showAmounts,
+} from './moments.ts'
 
 /** Bills: adding, paying and correcting them. Moments from real use, on the built app. */
 
@@ -19,14 +27,14 @@ it('what to set aside: a missed bill in full by now, and the same each month onc
   // January's Netflix is saved in December, as if December's were paid on time.
   await phone.see('Set aside this month\nRp 586.000\nTarget\n772.000')
   await phone.see(
-    'Car tax\n400.000\nNetflix\n186.000\nMissed\nNetflix\nDue 15 Dec\n186.000\nper month',
+    'Car tax\n400.000\nNetflix\n186.000\nMissed\nNetflix\nDue 15 Dec\n186.000\nleft to pay',
   )
   await phone.see('As billed\nNetflix\nDue 15 Jan\n186.000\nper month')
   await phone.see('Car tax\nDue 15 Jun\n2.400.000\nper year')
   await payBill(phone, 'Netflix')
   // All of it is this month's, so there is no second figure.
   await phone.see('Set aside this month\nRp 586.000\nCar tax\n400.000')
-  await phone.see('Netflix\nPaid. Next due 15 Jan\n186.000')
+  await phone.see('Netflix\nDue 15 Jan\n186.000')
   expect(await phone.text()).not.toContain('Missed')
 })
 
@@ -36,8 +44,8 @@ it('just paid: the bill stays in sight and says what is due next', async () => {
     await addBill(phone, name, '100000', '2026-12-20')
   }
   await payBill(phone, 'Zoo')
-  await phone.see('Zoo\nPaid. Next due 20 Jan\n100.000')
-  expect(await phone.inSight('Paid. Next due 20 Jan')).toBe(true)
+  await phone.see('Zoo\nDue 20 Jan\n100.000')
+  expect(await phone.inSight('Due 20 Jan')).toBe(true)
   // Only until something else is opened.
   await phone.tap('Gas')
   await phone.back()
@@ -80,6 +88,7 @@ it('a bill paid before it was added: saving counts from that payment, and nothin
   await phone.see('Car tax\nDue 10 Mar\n2.400.000\nper year')
   expect(await phone.text()).not.toContain('Missed')
   await phone.tap('Car tax')
+  await phone.tap('Pay')
   await phone.see('10 Mar 2026\n12 months from 10 Mar 2026\n2.400.000')
 })
 
@@ -96,9 +105,7 @@ it('an ended bill says when it ended, and one still to end says when it ends', a
   await phone.settled()
   await phone.tap('Save')
   await phone.closed()
-  await phone.see('Gym\nPaid. Ends 15 Feb')
-  await phone.tap('Gym')
-  await phone.back()
+  await phone.seeNotice('Gym: 300.000 paid\nEnds 15 Feb')
   await phone.see('Gym\nEnds 15 Feb')
 })
 
@@ -130,8 +137,7 @@ it('a wrong number of months: the amount follows, and the bill stays monthly', a
   await phone.choose('Pays for', '1 month')
   expect(await phone.value('Amount')).toBe('330.000')
   await phone.choose('Pays for', '3 months')
-  await phone.tap('Save')
-  await phone.closed()
+  await finish(phone, 'Save')
   await phone.see('Due 19 Mar\n330.000')
   await phone.tap('Internet')
   expect(await phone.value('How often')).toBe('Every month')
@@ -144,8 +150,7 @@ it('a wrong number of months: an amount typed in the same edit stays', async () 
   await phone.fill('Amount', '850000')
   await phone.choose('Pays for', '3 months')
   expect(await phone.value('Amount')).toBe('850.000')
-  await phone.tap('Save')
-  await phone.closed()
+  await finish(phone, 'Save')
   await phone.see('Due 19 Mar\n300.000')
 })
 
@@ -153,13 +158,16 @@ it('a wrong price: correcting the payment that set it corrects the next ones', a
   const phone = await newPhone()
   await internetPaid(phone, '3000000')
   await phone.back()
+  await phone.settled()
+  await phone.back()
+  await phone.closed()
   await phone.see('Due 19 Jan\n3.000.000')
   await phone.tap('Internet')
+  await phone.tap('Pay')
   await phone.tap('19 Dec Due 19 Dec')
   await phone.settled()
   await phone.fill('Amount', '300000')
-  await phone.tap('Save')
-  await phone.closed()
+  await finish(phone, 'Save')
   await phone.see('Due 19 Jan\n300.000')
 })
 
@@ -167,8 +175,7 @@ it('a payment by mistake: deleting it makes the bill due again', async () => {
   const phone = await newPhone()
   await internetPaid(phone, '300000')
   phone.answer = true
-  await phone.tap('Delete')
-  await phone.closed()
+  await finish(phone, 'Delete')
   expect(phone.asked).toEqual(['Delete this payment? Internet shows as unpaid for 19 Dec.'])
   await phone.see('Internet\nDue today\n300.000')
 })
@@ -289,7 +296,7 @@ it('comparing bills: the menu shows each amount per month or per year, and Pay t
   await phone.see('Domain\nDue 12 Mar\n1.000.000\nper year')
   // What to set aside and what was missed stay as they are.
   expect(above(await phone.text())).toBe(before)
-  expect(before).toContain('Missed\nInternet\nDue 15 Dec\n350.000\nper month')
+  expect(before).toContain('Missed\nInternet\nDue 15 Dec\n350.000\nleft to pay')
   await openPay(phone, 'Cloud')
   expect(await phone.value('Amount')).toBe('459.000')
   await phone.back()
@@ -355,10 +362,10 @@ it('a payment opened and saved untouched after its bill was renamed: it does not
   await phone.tap('Save')
   await phone.closed()
   await phone.tap('Fibre')
+  await phone.tap('Pay')
   await phone.tap('19 Dec Due 19 Dec')
   await phone.settled()
-  await phone.tap('Save')
-  await phone.closed()
+  await finish(phone, 'Save')
   expect(before).toHaveLength(1)
   expect(await stored()).toEqual(before)
 })
@@ -376,4 +383,16 @@ it('a bill just paid, its next due date set back to the paid one: it says so, an
   await phone.tap('Save')
   await phone.closed()
   await phone.see('Tap water\nDue 26 Jan')
+})
+
+it('done after correcting a bill that is not missed: no other month is paid', async () => {
+  const phone = await newPhone()
+  await internetPaid(phone, '300000')
+  await phone.tap('Save')
+  await phone.see('Edit')
+  await phone.settled()
+  expect(await phone.value('Amount')).toBe('')
+  await phone.tap('Done')
+  await phone.closed()
+  await phone.see('Internet\nDue 19 Jan\n300.000')
 })

@@ -7,6 +7,7 @@ import { BillsView } from './ui/BillsView.tsx'
 import { ErrorBoundary, OpenFailed } from './ui/ErrorBoundary.tsx'
 import { PageHead } from './ui/PageHead.tsx'
 import { SettingsView } from './ui/SettingsView.tsx'
+import { Toast } from './ui/Toast.tsx'
 import { useBackupDue } from './ui/useBackupDue.ts'
 import { usePlace } from './ui/usePlace.ts'
 
@@ -69,6 +70,7 @@ export function App() {
           <DevSection today={today} />
         </Suspense>
       )}
+      <Toast />
     </main>
   )
 }

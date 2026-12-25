@@ -1,5 +1,6 @@
 import type { CSSProperties } from 'react'
 import { monthName, type MonthPeriod } from '../domain/period.ts'
+import type { Payment } from '../domain/records.ts'
 import { showDate } from '../domain/rules.ts'
 
 /** The day before one such as 2026-12-17. */
@@ -29,6 +30,10 @@ export const missedText = (count: number, oldest: string, today: string) =>
   count > 1
     ? `${count} payments, since ${missedDay(oldest, today)}`
     : `Due ${missedDay(oldest, today)}`
+
+/** What a payment towards what was missed was for. It has no month, as such payments count together. */
+export const topUpText = ({ waived }: Payment) =>
+  waived ? 'Cleared what was missed' : 'For what was missed'
 
 /** The two figures of a month, in the same words wherever they show. */
 export const THIS_MONTH = 'Set aside this month'

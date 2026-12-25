@@ -45,6 +45,11 @@ deletion, and keeping a half-typed form over a reload.
 - The green card shows what each bill asks this month, so that the bills add up to the figure. The target
   under it includes this month. Percentages were tried and dropped.
 - A bill that was missed several times has one row, with what is left of all of it.
+- Rows say only what is true now. What was just done is said at the top for a moment, in one way everywhere.
+- A missed amount is what is left to pay, never "per month" or "per year", which is for a price.
+- The payments of a bill are listed in Pay. One opens on top of the bill, to correct several in a row. Back
+  in the bill, Amount is empty, or a tap on Save to be done would record a payment that was never made. A bill
+  that ended has no Pay, so Edit lists them.
 - "Coming up" is for knowing what each bill costs and comparing them, and suggests nothing about setting
   aside. So its amounts per month are averages, and may differ from the green card.
 - It opens on the full price as billed, with the buffer of each bill that has one. A quiet menu beside the
@@ -114,7 +119,6 @@ deletion, and keeping a half-typed form over a reload.
 
 - A long list of bills is not folded behind "Show all".
 - An amount too large to store says "enter whole rupiah" when it is whole.
-- "Paid. Next due today" shows on an unpaid bill when the app stayed open since its last payment.
 - In Edit bill, the figures at the top follow a changed buffer only once it is saved.
 - At the largest text size (200%), Settings is a little wider than the screen, because of its heading.
 - At the largest text size (200%), Delete in a bill or a payment is off the screen, left of Cancel.
@@ -124,4 +128,4 @@ deletion, and keeping a half-typed form over a reload.
 - Correcting or deleting a payment that set the price also changes what months after it cost, so one cleared
   since can be owed in part again.
 - A yearly bill overdue by months shows "Due 10 Jun" both under Missed and under Coming up, with no year.
-- Why a bill was not saved stands below its payment history, far from the field, and stays until the next Save.
+- Why a payment was not saved stands below the payment history, far from the field, and stays until the next Save.

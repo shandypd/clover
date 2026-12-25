@@ -1,4 +1,4 @@
-import { useState, type FormEvent } from 'react'
+import { useState, type FormEvent, type ReactNode } from 'react'
 import { db } from '../data/db.ts'
 import { deletePayment, savePayment } from '../data/repository.ts'
 import { bufferOf, withBuffer } from '../domain/buffer.ts'
@@ -25,8 +25,13 @@ export function PayForm(props: {
   paying: ToPay | Payment
   records: RecordSet
   today: string
-  /** Called with the id of a new payment once it is saved, just before the dialog closes. */
-  onPaid?: (id: string) => void
+  /** Back from a payment opened from here. It then starts empty, or a tap on Save to be done would pay. */
+  again?: boolean
+  /** The payments already made, below what to fill in. */
+  history?: ReactNode
+  /** Called with the id of the payment once it is saved, just before the dialog closes. */
+  onSaved: (id: string) => void
+  onDeleted?: () => void
   onClose: () => void
 }) {
   const { paying, records, today, onClose } = props
@@ -42,7 +47,7 @@ export function PayForm(props: {
   const { errors, busy, attempt } = useSaving(onClose)
 
   const [picked, setPicked] = useState<number | null>(null)
-  const [typed, setTyped] = useState<string | null>(null)
+  const [typed, setTyped] = useState<string | null>(props.again ? '' : null)
   const [chosen, setChosen] = useState<boolean | null>(null)
   const [day, setDay] = useState(saved?.date ?? today)
 
@@ -84,10 +89,12 @@ export function PayForm(props: {
         // A correction keeps the rest, also the name the bill had, or it would count as an edit.
         const { setsPrice, everyMonths } = saved
         const link = withMonths({ due, setsPrice, months: saved.months, everyMonths }, months)
-        await savePayment(db, saved.id, { ...saved, ...typedIn, ...link }, saved.updatedAt)
+        props.onSaved(
+          await savePayment(db, saved.id, { ...saved, ...typedIn, ...link }, saved.updatedAt),
+        )
       } else {
         const link = { billId: fresh.bill.id, note: name, due, months, setsPrice: keep }
-        props.onPaid?.(await savePayment(db, null, { ...typedIn, ...link }))
+        props.onSaved(await savePayment(db, null, { ...typedIn, ...link }))
       }
     })
   }
@@ -95,7 +102,10 @@ export function PayForm(props: {
   const remove = (id: string) => () => {
     const unpaid = `${covered.length > 1 ? 'from' : 'for'} ${due < today ? missedDay(due, today) : dueDay(due, today)}`
     if (window.confirm(`Delete this payment? ${name} shows as unpaid ${unpaid}.`)) {
-      void attempt(() => deletePayment(db, id))
+      void attempt(async () => {
+        await deletePayment(db, id)
+        props.onDeleted?.()
+      })
     }
   }
 
@@ -116,7 +126,11 @@ export function PayForm(props: {
           // A payment saved may cover fewer months than the bill comes every since.
           choices={saved ? monthChoices(1, counts, 1) : monthChoices(terms.everyMonths)}
           value={months}
-          onChange={setPicked}
+          onChange={(count) => {
+            setPicked(count)
+            // Choosing how long is a start on paying, so what it costs shows.
+            if (typed === '') setTyped(null)
+          }}
         />
         {short > 0 ? (
           <small>
@@ -149,8 +163,14 @@ export function PayForm(props: {
             )}
           </label>
         )}
+        {props.history}
         <Errors errors={errors} />
-        <DialogActions busy={busy} onDelete={saved && remove(saved.id)} onClose={onClose} />
+        <DialogActions
+          busy={busy}
+          nothingToSave={props.again === true && typed === ''}
+          onDelete={saved && remove(saved.id)}
+          onClose={onClose}
+        />
       </form>
     </>
   )

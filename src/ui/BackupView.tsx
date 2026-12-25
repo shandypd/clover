@@ -8,6 +8,7 @@ import { showDate } from '../domain/rules.ts'
 import { isoDay } from '../domain/period.ts'
 import { Hero } from './Hero.tsx'
 import { explain } from './formInput.ts'
+import { notify } from './notify.ts'
 import {
   answerAboutBackup,
   askAboutBackup,
@@ -19,8 +20,8 @@ import {
 const MIN_PASSWORD = 12
 
 type Message = {
-  kind: 'ok' | 'error'
-  text: string
+  /** What went wrong. What went well is a notice, for a moment. */
+  error?: string
   /** Entries to look at, and what is wrong with them. */
   list?: { title: string; lines: readonly string[] }
 } | null
@@ -67,7 +68,7 @@ export function BackupView({ today }: { today: string }) {
       form.reset()
       setMessage(done)
     } catch (error) {
-      setMessage({ kind: 'error', text: explain(error).join(' ') })
+      setMessage({ error: explain(error).join(' ') })
     }
     setBusy(false)
   }
@@ -88,7 +89,7 @@ export function BackupView({ today }: { today: string }) {
       askAboutBackup()
       if (leftOut.length === 0) return null
       const title = 'Not in this backup, because the app cannot read them:'
-      return { kind: 'error', text: 'Some entries are missing.', list: { title, lines: leftOut } }
+      return { error: 'Some entries are missing.', list: { title, lines: leftOut } }
     })
   }
 
@@ -100,7 +101,9 @@ export function BackupView({ today }: { today: string }) {
       const result = await importBackup(db, await file.text(), password, APP_KIND)
       const { added, updated, unchanged, stillDeleted, toCheck } = result
       const text = `Imported: ${added} added, ${updated} updated, ${unchanged} unchanged.${stillDeleted > 0 ? ` ${stillDeleted} were deleted on this phone and stay deleted.` : ''}`
-      return { kind: 'ok', text, list: { title: 'Check these entries:', lines: toCheck } }
+      notify(text)
+      if (toCheck.length === 0) return null
+      return { list: { title: 'Check these entries:', lines: toCheck } }
     })
   }
 
@@ -131,12 +134,9 @@ export function BackupView({ today }: { today: string }) {
         Your data lives only on this phone. Export a backup often and keep it somewhere safe.
       </p>
       <div ref={answer} />
-      {message && (
-        <p
-          className={message.kind === 'ok' ? 'success' : 'errors'}
-          role={message.kind === 'ok' ? 'status' : 'alert'}
-        >
-          {message.text}
+      {message?.error && (
+        <p className="errors" role="alert">
+          {message.error}
         </p>
       )}
       {message?.list && message.list.lines.length > 0 && (
